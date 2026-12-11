@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>SOP-Sammlung · Klinik für Kinder- und Jugendmedizin</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="#/">
+      <span class="brand-mark" aria-hidden="true">SOP</span>
+      <span class="brand-text"><strong>SOP-Sammlung</strong><small>Klinik für Kinder- und Jugendmedizin · Uniklinik RWTH Aachen</small></span>
+    </a>
+    <form class="search" role="search" id="searchform" hidden>
+      <label class="sr" for="q">Stichwortsuche</label>
+      <input id="q" type="search" placeholder="Stichwort suchen, z. B. Rituximab, Fieber, ZVK …" autocomplete="off" spellcheck="false">
+      <button type="button" id="qclear" aria-label="Suche leeren" hidden>×</button>
+    </form>
+  </div>
+</header>
+<main id="app" tabindex="-1">
+  <form class="lock" id="lock" hidden>
+    <h1>Geschützter Bereich</h1>
+    <p>Die Inhalte sind verschlüsselt und nur für Mitarbeitende der Klinik bestimmt. Bitte Passwort eingeben.</p>
+    <label for="pw">Passwort</label>
+    <input id="pw" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
+    <button type="submit" id="pwbtn">Entsperren</button>
+    <p class="lockmsg" id="lockmsg" role="alert"></p>
+  </form>
+</main>
+<footer class="foot">
+  <p><strong>Nur für den internen Gebrauch.</strong> Diese Seite ist eine Lesefassung. Verbindlich ist immer das Originaldokument in der jeweils gültigen Fassung im Dokumentenlenkungssystem (roXtra). Ausdrucke unterliegen nicht dem Aktualisierungsdienst.</p>
+  <p id="buildinfo"></p>
+</footer>
+<noscript><p style="padding:2rem">Diese Seite benötigt JavaScript.</p></noscript>
+<script src="data.enc.js"></script>
+<script src="app.js"></script>
+<script src="unlock.js"></script>
+</body>
+</html>
