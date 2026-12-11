@@ -13,6 +13,7 @@
     return crypto.subtle.importKey('raw', enc.encode(clean(pw)), 'PBKDF2', false, ['deriveKey']).then(function (k) {
       return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(E.salt), iterations: E.iter, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
     }).then(function (key) {
+      window.SOP_KEY = key;
       return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(E.iv) }, key, b64(E.ct));
     }).then(function (buf) { window.SOP_DATA = JSON.parse(new TextDecoder().decode(buf)); });
   }

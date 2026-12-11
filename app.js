@@ -166,6 +166,7 @@ window.SOP_START = function () {
     h += '<p class="docline">' + badges(d) + '<span>' + (d.version ? 'Version ' + esc(d.version) + ' · ' : '') +
       (d.gueltigAb ? 'gültig ab ' + esc(d.gueltigAb) : (d.stand ? 'Stand ' + esc(d.stand) : '')) + '</span><span>Quelle: ' + esc(d.quelle) + '</span></p>';
     if (d.beschreibung) h += '<p class="desc">' + esc(d.beschreibung) + '</p>';
+    if (d.pdf) h += '<p><button class="btn pdf" type="button" data-pdf="' + esc(d.pdf) + '" data-name="' + esc(d.nr + ' ' + d.titel) + '">Als PDF öffnen (zum Drucken)</button> <span class="pdfmsg" role="status"></span></p>';
     h += '</header>';
     if (k === 'entw') h += '<p class="warn entw"><strong>Entwurf.</strong> Dieses Dokument ist noch nicht freigegeben und keine verbindliche Vorgabe.</p>';
     if (k === 'ohne') h += '<p class="warn ohne"><strong>Ohne Freigabevermerk.</strong> Das Quelldokument nennt keine Freigabe' + (d.stand ? ' (Stand: ' + esc(d.stand) + ')' : '') + '. Bitte Aktualität vor Anwendung prüfen.</p>';
@@ -189,6 +190,14 @@ window.SOP_START = function () {
     if (d.schutzklasse) h += '<dt>Schutzklasse</dt><dd>' + esc(d.schutzklasse) + '</dd>';
     if (d.stichworte) h += '<dt>Stichworte</dt><dd>' + esc(d.stichworte) + '</dd>';
     h += '</dl><p style="margin:12px 0 0"><button class="btn" type="button" id="printbtn">Drucken</button></p></div>';
+    var rel = d.nr ? docs.filter(function (x) { return x.nr === d.nr && x.slug !== d.slug; }) : [];
+    rel.sort(function (a, b) { return (a.sort || '').localeCompare(b.sort || '', 'de'); });
+    if (rel.length) {
+      h += '<div class="box"><h2>' + (d.anlage ? 'Gehört zu' : 'Anlagen') + '</h2><ul class="rel">' + rel.map(function (x) {
+        return '<li><a href="#/d/' + x.slug + '">' + esc(x.anlage ? x.titel : x.nr + ' ' + x.titel) + '</a>' +
+          (x.pdf ? ' <button class="pdf" type="button" data-pdf="' + esc(x.pdf) + '" data-name="' + esc(x.nr + ' ' + x.titel) + '">PDF</button>' : '') + '</li>';
+      }).join('') + '</ul><p class="pdfmsg" role="status"></p></div>';
+    }
     if (d.toc.length > 2) {
       h += '<div class="box tocbox"><h2>Inhalt</h2><ul class="toc">' + d.toc.map(function (t) {
         return '<li class="l' + t[0] + '"><a href="#/d/' + d.slug + '/' + t[1] + '" data-anchor="' + t[1] + '">' + esc(t[2]) + '</a></li>';
@@ -221,6 +230,30 @@ window.SOP_START = function () {
       node.parentNode.replaceChild(frag, node);
     });
     if (first) setTimeout(function () { first.scrollIntoView({ block: 'center' }); }, 60);
+  }
+
+  // Anlagen-PDF: liegt verschlüsselt auf dem Server und wird erst im Browser entschlüsselt
+  function openPdf(btn) {
+    var name = btn.dataset.pdf, nice = btn.dataset.name.replace(/[\\/:*?"<>|]+/g, ' ') + '.pdf';
+    var msgEl = (btn.closest('.box') || btn.parentNode).querySelector('.pdfmsg');
+    function say(t) { if (msgEl) msgEl.textContent = t; }
+    if (!window.SOP_KEY) { window.open('pdf/' + name, '_blank'); return; }
+    if (btn.disabled) return;
+    btn.disabled = true;
+    say('PDF wird geladen …');
+    fetch('files/' + name + '.enc').then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(function (buf) {
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(buf, 0, 12) }, window.SOP_KEY, new Uint8Array(buf, 12));
+    }).then(function (pdf) {
+      // Der Knopf wird zum normalen Link auf das entschlüsselte PDF; falls der Browser das
+      // automatische Öffnen blockiert, genügt ein zweiter Klick.
+      var url = URL.createObjectURL(new File([pdf], nice, { type: 'application/pdf' }));
+      var a = document.createElement('a');
+      a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.className = btn.className; a.title = nice;
+      a.textContent = btn.classList.contains('btn') ? 'PDF öffnen' : 'PDF';
+      btn.parentNode.replaceChild(a, btn);
+      say('');
+      a.click();
+    }).catch(function () { btn.disabled = false; say('Das PDF konnte nicht geladen werden.'); });
   }
 
   function parseHash() {
@@ -269,6 +302,8 @@ window.SOP_START = function () {
     var c = e.target.closest('.chip');
     if (c) { state[c.dataset.k] = c.dataset.v; history.replaceState(null, '', overviewHash()); renderOverview(); return; }
     if (e.target.id === 'printbtn') window.print();
+    var pb = e.target.closest('[data-pdf]');
+    if (pb) openPdf(pb);
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === '/' && document.activeElement !== qInput && !/input|textarea/i.test(document.activeElement.tagName)) { e.preventDefault(); qInput.focus(); }

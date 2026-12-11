@@ -158,3 +158,16 @@ mark{background:#ffc94a;color:#000;padding:0 1px;border-radius:2px;box-shadow:0 
 .lock button[disabled]{opacity:.6;cursor:wait}
 .lock .lockmsg{color:var(--red);margin:12px 0 0;min-height:1.2em}
 [hidden]{display:none!important}
+
+/* Anlagen */
+.rel{list-style:none;margin:0;padding:0}
+.rel li{margin:6px 0;display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.rel a{text-decoration:none}
+.rel a:hover{text-decoration:underline}
+a.pdf{text-decoration:none!important;display:inline-block}
+button.pdf,a.pdf{font:inherit;font-size:12px;font-weight:650;border:1px solid var(--blue);color:var(--blue);background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;flex:0 0 auto}
+button.pdf:hover,a.pdf:hover{background:var(--blue);color:#fff}
+button.btn.pdf,a.btn.pdf{font-size:13.5px;padding:6px 12px}
+.pdfmsg{font-size:13px;color:var(--mute);margin:6px 0 0}
+@media print{a.pdf{text-decoration:none!important;display:inline-block}
+button.pdf,a.pdf{display:none!important}}
