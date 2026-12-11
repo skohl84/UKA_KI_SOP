@@ -171,3 +171,8 @@ button.btn.pdf,a.btn.pdf{font-size:13.5px;padding:6px 12px}
 .pdfmsg{font-size:13px;color:var(--mute);margin:6px 0 0}
 @media print{a.pdf{text-decoration:none!important;display:inline-block}
 button.pdf,a.pdf{display:none!important}}
+
+.annex{background:var(--blue-l);border-radius:8px;padding:10px 14px;margin:0 0 14px;font-size:14.5px}
+.annex .rel li{justify-content:flex-start}
+.annexlink{font-weight:600}
+@media print{.annex{background:none;padding:0}}

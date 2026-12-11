@@ -168,6 +168,9 @@ window.SOP_START = function () {
     if (d.beschreibung) h += '<p class="desc">' + esc(d.beschreibung) + '</p>';
     if (d.pdf) h += '<p><button class="btn pdf" type="button" data-pdf="' + esc(d.pdf) + '" data-name="' + esc(d.nr + ' ' + d.titel) + '">Als PDF öffnen (zum Drucken)</button> <span class="pdfmsg" role="status"></span></p>';
     h += '</header>';
+    var rel = related(d), kids = rel.filter(function (x) { return x.anlage; }), parent = rel.filter(function (x) { return !x.anlage; });
+    if (!d.anlage && kids.length) h += '<div class="annex"><strong>Anlagen und Anhänge zu diesem Dokument</strong>' + relList(kids) + '<p class="pdfmsg" role="status"></p></div>';
+    if (d.anlage && parent.length) h += '<p class="annex">Gehört zu: <a href="#/d/' + parent[0].slug + '">' + esc(parent[0].nr + ' ' + parent[0].titel) + '</a></p>';
     if (k === 'entw') h += '<p class="warn entw"><strong>Entwurf.</strong> Dieses Dokument ist noch nicht freigegeben und keine verbindliche Vorgabe.</p>';
     if (k === 'ohne') h += '<p class="warn ohne"><strong>Ohne Freigabevermerk.</strong> Das Quelldokument nennt keine Freigabe' + (d.stand ? ' (Stand: ' + esc(d.stand) + ')' : '') + '. Bitte Aktualität vor Anwendung prüfen.</p>';
     if (k === 'ext') h += '<p class="warn ext"><strong>Externe Leitlinie.</strong> Kein hausinternes Dokument.</p>';
@@ -190,13 +193,8 @@ window.SOP_START = function () {
     if (d.schutzklasse) h += '<dt>Schutzklasse</dt><dd>' + esc(d.schutzklasse) + '</dd>';
     if (d.stichworte) h += '<dt>Stichworte</dt><dd>' + esc(d.stichworte) + '</dd>';
     h += '</dl><p style="margin:12px 0 0"><button class="btn" type="button" id="printbtn">Drucken</button></p></div>';
-    var rel = d.nr ? docs.filter(function (x) { return x.nr === d.nr && x.slug !== d.slug; }) : [];
-    rel.sort(function (a, b) { return (a.sort || '').localeCompare(b.sort || '', 'de'); });
     if (rel.length) {
-      h += '<div class="box"><h2>' + (d.anlage ? 'Gehört zu' : 'Anlagen') + '</h2><ul class="rel">' + rel.map(function (x) {
-        return '<li><a href="#/d/' + x.slug + '">' + esc(x.anlage ? x.titel : x.nr + ' ' + x.titel) + '</a>' +
-          (x.pdf ? ' <button class="pdf" type="button" data-pdf="' + esc(x.pdf) + '" data-name="' + esc(x.nr + ' ' + x.titel) + '">PDF</button>' : '') + '</li>';
-      }).join('') + '</ul><p class="pdfmsg" role="status"></p></div>';
+      h += '<div class="box"><h2>' + (d.anlage ? 'Gehört zu' : 'Anlagen und Anhänge') + '</h2>' + relList(rel) + '<p class="pdfmsg" role="status"></p></div>';
     }
     if (d.toc.length > 2) {
       h += '<div class="box tocbox"><h2>Inhalt</h2><ul class="toc">' + d.toc.map(function (t) {
@@ -205,7 +203,44 @@ window.SOP_START = function () {
     }
     h += '</aside></div>';
     app.innerHTML = h;
+    if (!d.anlage && kids.length) linkAnnexes(document.getElementById('content'), kids);
     if (q) markInDom(document.getElementById('content'), q);
+  }
+
+  // Zusammengehörige Dokumente: gleiche Dokumentnummer (z. B. MED 022 und „MED 022 Anhang 1“)
+  function related(d) {
+    if (!d.nr) return [];
+    var r = docs.filter(function (x) { return x.nr === d.nr && x.slug !== d.slug && (d.anlage ? !x.anlage : x.anlage); });
+    r.sort(function (a, b) { return (a.sort || '').localeCompare(b.sort || '', 'de'); });
+    return r;
+  }
+  function annexNo(x) { var m = /(Anlage|Anhang)\s*(\d+)/.exec(x.titel); return m ? m[2] : ''; }
+  function relList(list) {
+    return '<ul class="rel">' + list.map(function (x) {
+      return '<li><a href="#/d/' + x.slug + '">' + esc(x.anlage ? x.titel : x.nr + ' ' + x.titel) + '</a>' +
+        (x.pdf ? ' <button class="pdf" type="button" data-pdf="' + esc(x.pdf) + '" data-name="' + esc(x.nr + ' ' + x.titel) + '">PDF</button>' : '') + '</li>';
+    }).join('') + '</ul>';
+  }
+  // Erwähnungen wie „Anhang 1“ oder „Anlage 2“ im Text des Mutterdokuments verlinken
+  function linkAnnexes(root, kids) {
+    var map = {};
+    kids.forEach(function (x) { var n = annexNo(x); if (n && !map[n]) map[n] = x; });
+    if (!Object.keys(map).length) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), nodes = [], n;
+    while ((n = walker.nextNode())) if (!n.parentNode.closest('a')) nodes.push(n);
+    nodes.forEach(function (node) {
+      var text = node.nodeValue, re = /(Anlage|Anhang)\s*(\d+)/g, m, pos = 0, frag = null;
+      while ((m = re.exec(text))) {
+        var x = map[m[2]]; if (!x) continue;
+        var before = /(MED|ORG)\s*(\d{3})[^.;]{0,30}$/.exec(text.slice(0, m.index));
+        if (before && (before[1] + ' ' + before[2]) !== x.nr) continue;   // Anlage eines anderen Dokuments
+        frag = frag || document.createDocumentFragment();
+        frag.appendChild(document.createTextNode(text.slice(pos, m.index)));
+        var a = document.createElement('a'); a.href = '#/d/' + x.slug; a.className = 'annexlink'; a.title = x.titel; a.textContent = m[0];
+        frag.appendChild(a); pos = m.index + m[0].length;
+      }
+      if (frag) { frag.appendChild(document.createTextNode(text.slice(pos))); node.parentNode.replaceChild(frag, node); }
+    });
   }
 
   function markInDom(root, q) {
@@ -235,7 +270,7 @@ window.SOP_START = function () {
   // Anlagen-PDF: liegt verschlüsselt auf dem Server und wird erst im Browser entschlüsselt
   function openPdf(btn) {
     var name = btn.dataset.pdf, nice = btn.dataset.name.replace(/[\\/:*?"<>|]+/g, ' ') + '.pdf';
-    var msgEl = (btn.closest('.box') || btn.parentNode).querySelector('.pdfmsg');
+    var msgEl = (btn.closest('.box, .annex') || btn.parentNode).querySelector('.pdfmsg');
     function say(t) { if (msgEl) msgEl.textContent = t; }
     if (!window.SOP_KEY) { window.open('pdf/' + name, '_blank'); return; }
     if (btn.disabled) return;
