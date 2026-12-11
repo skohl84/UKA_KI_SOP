@@ -141,7 +141,7 @@ window.SOP_START = function () {
         if (state.fach && state.fach !== f) return;
         var ds = filtered.filter(function (d) { return d.fach.indexOf(f) >= 0; });
         if (!ds.length) return;
-        ds.sort(function (a, b) { return (a.nr + a.titel).localeCompare(b.nr + b.titel, 'de'); });
+        ds.sort(function (a, b) { return ((a.sort || '') + a.titel).localeCompare((b.sort || '') + b.titel, 'de'); });
         h += '<section class="group"><h2>' + esc(FACH[f]) + '<small>' + ds.length + (ds.length === 1 ? ' Dokument' : ' Dokumente') + '</small></h2><ul class="list">' +
           ds.map(function (d) { return itemHtml(d, ''); }).join('') + '</ul></section>';
       });
