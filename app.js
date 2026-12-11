@@ -105,9 +105,18 @@ window.SOP_START = function () {
     var href = '#/d/' + d.slug + (q ? '?q=' + encodeURIComponent(q) : '');
     return '<li class="item"><div><a class="t" href="' + href + '">' + (d.nr ? '<span class="nr">' + esc(d.nr) + '</span>' : '') +
       (q ? highlightPlain(d.titel, q) : esc(d.titel)) + '</a></div><div class="badges">' + badges(d) + '</div>' +
-      '<div class="meta">' + m.join('') + '</div>' + (q ? '<div class="snip">' + snippet(d, q) + '</div>' : '') + '</li>';
+      '<div class="meta">' + m.join('') + '</div>' + (q ? '<div class="snip">' + snippet(d, q) + '</div>' : '') + kidsLine(d, q) + '</li>';
   }
 
+  function hasParent(d) { return d.anlage && related(d).length > 0; }
+  function kidsLine(d, q) {
+    if (d.anlage) { var p = related(d)[0]; return (q && p) ? '<div class="kids">Gehört zu: <a href="#/d/' + p.slug + '">' + esc(p.nr + ' ' + p.titel) + '</a></div>' : ''; }
+    var kids = related(d); if (!kids.length) return '';
+    return '<div class="kids">Anlagen/Anhänge: ' + kids.map(function (x) {
+      var m = /(Anlage|Anhang)\s*\d+/.exec(x.titel), rest = x.titel.replace(d.titel, '').replace(/(Anlage|Anhang)\s*\d+\s*:?/, '').replace(/^[\s-]+|[\s-]+$/g, '');
+      return '<a href="#/d/' + x.slug + '">' + esc((m ? m[0] : 'Anlage') + (rest ? ' ' + rest : '')) + '</a>';
+    }).join(' · ') + '</div>';
+  }
   function chip(label, key, val, n) {
     return '<button class="chip" type="button" data-k="' + key + '" data-v="' + val + '" aria-pressed="' + (state[key] === val) + '">' + esc(label) +
       (n != null ? '<span class="n">' + n + '</span>' : '') + '</button>';
@@ -115,12 +124,13 @@ window.SOP_START = function () {
 
   function renderOverview() {
     document.title = 'SOP-Sammlung · Klinik für Kinder- und Jugendmedizin';
-    var res = search(state.q), pool = res ? res.map(function (r) { return r.d; }) : docs.slice();
+    var res = search(state.q), pool = res ? res.map(function (r) { return r.d; }) : docs.filter(function (d) { return !hasParent(d); });
+    var nAnnex = docs.length - docs.filter(function (d) { return !hasParent(d); }).length;
     var filtered = pool.filter(function (d) {
       return (!state.fach || d.fach.indexOf(state.fach) >= 0) && (!state.status || statusKey(d) === state.status);
     });
     var h = '<div class="intro"><h1>' + (res ? 'Suchergebnisse für „' + esc(state.q) + '“' : 'Übersicht nach Fachbereichen') + '</h1>' +
-      '<span class="count">' + filtered.length + ' von ' + docs.length + ' Dokumenten</span></div>';
+      '<span class="count">' + (res ? filtered.length + ' Treffer in ' + docs.length + ' Dokumenten' : filtered.length + ' von ' + pool.length + ' Dokumenten' + (nAnnex ? ' · ' + nAnnex + ' Anlagen/Anhänge beim jeweiligen Hauptdokument' : '')) + '</span></div>';
     h += '<div class="filters"><span class="lbl">Fachbereich</span>' + chip('Alle', 'fach', '', null);
     Object.keys(FACH).forEach(function (f) {
       var n = pool.filter(function (d) { return d.fach.indexOf(f) >= 0; }).length;
@@ -204,6 +214,7 @@ window.SOP_START = function () {
     }
     h += '</aside></div>';
     app.innerHTML = h;
+    linkFigures(document.getElementById('content'), d);
     if (!d.anlage && kids.length) linkAnnexes(document.getElementById('content'), kids);
     if (q) markInDom(document.getElementById('content'), q);
   }
@@ -221,6 +232,32 @@ window.SOP_START = function () {
       return '<li><a href="#/d/' + x.slug + '">' + esc(x.anlage ? x.titel : x.nr + ' ' + x.titel) + '</a>' +
         (x.pdf ? ' <button class="pdf" type="button" data-pdf="' + esc(x.pdf) + '" data-name="' + esc(x.nr + ' ' + x.titel) + '">PDF</button>' : '') + '</li>';
     }).join('') + '</ul>';
+  }
+  // Verweise wie „Anhang, Tab. 1“ oder „Abb. 1“ springen zur Tabelle/Abbildung im selben Dokument
+  function linkFigures(root, d) {
+    var cap = /^\s*(Tab\.|Tabelle|Abb\.|Abbildung)\s*(\d+)/, targets = {};
+    function key(w, n) { return (/^T/i.test(w) ? 'tab' : 'abb') + '-' + n; }
+    Array.prototype.forEach.call(root.querySelectorAll('p, h2, h3, h4, caption, li'), function (el) {
+      var t = el.textContent, m = cap.exec(t);
+      if (!m || t.length > 220 || el.closest('table')) return;
+      var k = key(m[1], m[2]);
+      if (!targets[k]) { targets[k] = el; el.id = 'x-' + k; el.classList.add('figcap'); }
+    });
+    if (!Object.keys(targets).length) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), nodes = [], n;
+    while ((n = walker.nextNode())) if (!n.parentNode.closest('a, .figcap')) nodes.push(n);
+    nodes.forEach(function (node) {
+      var text = node.nodeValue, re = /((?:Anhang|Anlage)\s*,\s*)?(Tab\.|Tabelle|Abb\.|Abbildung)\s*(\d+)/g, m, pos = 0, frag = null;
+      while ((m = re.exec(text))) {
+        var k = key(m[2], m[3]); if (!targets[k]) continue;
+        frag = frag || document.createDocumentFragment();
+        frag.appendChild(document.createTextNode(text.slice(pos, m.index)));
+        var a = document.createElement('a'); a.href = '#/d/' + d.slug + '/x-' + k; a.className = 'annexlink';
+        a.title = targets[k].textContent.trim().slice(0, 120); a.textContent = m[0];
+        frag.appendChild(a); pos = m.index + m[0].length;
+      }
+      if (frag) { frag.appendChild(document.createTextNode(text.slice(pos))); node.parentNode.replaceChild(frag, node); }
+    });
   }
   // Erwähnungen wie „Anhang 1“ oder „Anlage 2“ im Text des Mutterdokuments verlinken
   function linkAnnexes(root, kids) {
@@ -311,7 +348,7 @@ window.SOP_START = function () {
     if (r.path[0] === 'd' && r.path[1]) {
       var key = r.path[1] + '|' + (r.p.q || '');
       if (currentDoc !== key) { renderDoc(r.path[1], r.p.q || ''); currentDoc = key; if (!r.path[2] && !r.p.q) window.scrollTo(0, 0); }
-      if (r.path[2]) { var el = document.getElementById(r.path[2]); if (el) el.scrollIntoView(); }
+      if (r.path[2]) { var el = document.getElementById(r.path[2]); if (el) { el.scrollIntoView(); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } }
       qInput.value = r.p.q || ''; qClear.hidden = !qInput.value;
     } else {
       currentDoc = null;

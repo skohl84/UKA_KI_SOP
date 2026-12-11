@@ -181,3 +181,10 @@ button.pdf,a.pdf{display:none!important}}
 .toppdf{margin:0 0 10px}
 @media (min-width:901px){.toppdf{display:none}}
 @media print{.toppdf{display:none}}
+
+.item .kids{grid-column:1/-1;font-size:13px;color:var(--mute);margin-top:2px}
+.item .kids a{text-decoration:none}
+.item .kids a:hover{text-decoration:underline}
+.figcap{font-weight:600;scroll-margin-top:90px}
+.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%{background:#ffe58a}100%{background:transparent}}
