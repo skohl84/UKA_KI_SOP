@@ -166,7 +166,7 @@ window.SOP_START = function () {
     h += '<p class="docline">' + badges(d) + '<span>' + (d.version ? 'Version ' + esc(d.version) + ' · ' : '') +
       (d.gueltigAb ? 'gültig ab ' + esc(d.gueltigAb) : (d.stand ? 'Stand ' + esc(d.stand) : '')) + '</span><span>Quelle: ' + esc(d.quelle) + '</span></p>';
     if (d.beschreibung) h += '<p class="desc">' + esc(d.beschreibung) + '</p>';
-    if (d.pdf) h += '<p><button class="btn pdf" type="button" data-pdf="' + esc(d.pdf) + '" data-name="' + esc(d.nr + ' ' + d.titel) + '">Als PDF öffnen (zum Drucken)</button> <span class="pdfmsg" role="status"></span></p>';
+    if (d.pdf) h += '<p class="toppdf"><button class="btn pdf" type="button" data-pdf="' + esc(d.pdf) + '" data-name="' + esc(d.quelle.replace(/\.[a-z]+$/i, '')) + '" data-label="Original als PDF">Original als PDF</button> <span class="pdfmsg" role="status"></span></p>';
     h += '</header>';
     var rel = related(d), kids = rel.filter(function (x) { return x.anlage; }), parent = rel.filter(function (x) { return !x.anlage; });
     if (!d.anlage && kids.length) h += '<div class="annex"><strong>Anlagen und Anhänge zu diesem Dokument</strong>' + relList(kids) + '<p class="pdfmsg" role="status"></p></div>';
@@ -192,7 +192,8 @@ window.SOP_START = function () {
     if (d.autor) h += '<dt>Autor</dt><dd>' + esc(d.autor) + '</dd>';
     if (d.schutzklasse) h += '<dt>Schutzklasse</dt><dd>' + esc(d.schutzklasse) + '</dd>';
     if (d.stichworte) h += '<dt>Stichworte</dt><dd>' + esc(d.stichworte) + '</dd>';
-    h += '</dl><p style="margin:12px 0 0"><button class="btn" type="button" id="printbtn">Drucken</button></p></div>';
+    h += '</dl><p class="srcbtns">' + (d.pdf ? '<button class="btn pdf" type="button" data-pdf="' + esc(d.pdf) + '" data-name="' + esc(d.quelle.replace(/\.[a-z]+$/i, '')) + '" data-label="Original als PDF">Original als PDF</button>' : '') +
+      '<button class="btn" type="button" id="printbtn">Lesefassung drucken</button></p><p class="pdfmsg" role="status"></p></div>';
     if (rel.length) {
       h += '<div class="box"><h2>' + (d.anlage ? 'Gehört zu' : 'Anlagen und Anhänge') + '</h2>' + relList(rel) + '<p class="pdfmsg" role="status"></p></div>';
     }
@@ -270,7 +271,7 @@ window.SOP_START = function () {
   // Anlagen-PDF: liegt verschlüsselt auf dem Server und wird erst im Browser entschlüsselt
   function openPdf(btn) {
     var name = btn.dataset.pdf, nice = btn.dataset.name.replace(/[\\/:*?"<>|]+/g, ' ') + '.pdf';
-    var msgEl = (btn.closest('.box, .annex') || btn.parentNode).querySelector('.pdfmsg');
+    var msgEl = (btn.closest('.box, .annex, .toppdf') || btn.parentNode).querySelector('.pdfmsg');
     function say(t) { if (msgEl) msgEl.textContent = t; }
     if (!window.SOP_KEY) { window.open('pdf/' + name, '_blank'); return; }
     if (btn.disabled) return;
@@ -284,7 +285,7 @@ window.SOP_START = function () {
       var url = URL.createObjectURL(new File([pdf], nice, { type: 'application/pdf' }));
       var a = document.createElement('a');
       a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.className = btn.className; a.title = nice;
-      a.textContent = btn.classList.contains('btn') ? 'PDF öffnen' : 'PDF';
+      a.textContent = btn.dataset.label || 'PDF'; a.download = nice;
       btn.parentNode.replaceChild(a, btn);
       say('');
       a.click();

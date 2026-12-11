@@ -176,3 +176,8 @@ button.pdf,a.pdf{display:none!important}}
 .annex .rel li{justify-content:flex-start}
 .annexlink{font-weight:600}
 @media print{.annex{background:none;padding:0}}
+
+.srcbtns{margin:12px 0 0;display:flex;flex-wrap:wrap;gap:8px}
+.toppdf{margin:0 0 10px}
+@media (min-width:901px){.toppdf{display:none}}
+@media print{.toppdf{display:none}}
