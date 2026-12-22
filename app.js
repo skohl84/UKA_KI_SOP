@@ -36,9 +36,10 @@ window.SOP_START = function () {
     if (s === 'freigegeben') return 'frei';
     if (s === 'entwurf') return 'entw';
     if (s === 'extern') return 'ext';
+    if (s === 'freigabe ungeprüft') return 'ungepr';
     return 'ohne';
   }
-  var STATUS_LABEL = { frei: 'freigegeben', entw: 'Entwurf', ohne: 'ohne Freigabevermerk', ext: 'externe Leitlinie' };
+  var STATUS_LABEL = { frei: 'freigegeben', ungepr: 'Freigabe ungeprüft', entw: 'Entwurf', ohne: 'ohne Freigabevermerk', ext: 'externe Leitlinie' };
   function overdue(d) { return d.revisionISO && d.revisionISO < today; }
   function badges(d) {
     var k = statusKey(d), h = '<span class="badge b-' + k + '">' + STATUS_LABEL[k] + '</span>';
@@ -137,7 +138,7 @@ window.SOP_START = function () {
       h += chip(FACH[f], 'fach', f, n);
     });
     h += '</div><div class="filters"><span class="lbl">Freigabestatus</span>' + chip('Alle', 'status', '', null);
-    ['frei', 'entw', 'ohne', 'ext'].forEach(function (s) {
+    ['frei', 'ungepr', 'entw', 'ohne', 'ext'].forEach(function (s) {
       var n = pool.filter(function (d) { return statusKey(d) === s; }).length;
       h += chip(STATUS_LABEL[s], 'status', s, n);
     });
@@ -156,6 +157,7 @@ window.SOP_START = function () {
           ds.map(function (d) { return itemHtml(d, ''); }).join('') + '</ul></section>';
       });
       h += '<dl class="legend"><dt><span class="badge b-frei">freigegeben</span></dt><dd>Im Dokumentenlenkungssystem (roXtra) freigegeben. Der Status stammt aus den Eigenschaften des Quelldokuments.</dd>' +
+        '<dt><span class="badge b-ungepr">Freigabe ungeprüft</span></dt><dd>Das Dokument trägt einen Freigabevermerk, stammt aber aus einer Kopiensammlung. Ob es in roXtra noch gültig ist, wurde nicht geprüft.</dd>' +
         '<dt><span class="badge b-entw">Entwurf</span></dt><dd>Noch nicht freigegeben. Nicht als verbindliche Vorgabe verwenden.</dd>' +
         '<dt><span class="badge b-ohne">ohne Freigabevermerk</span></dt><dd>Das Quelldokument enthält keine Angabe zur Freigabe. Aktualität vor Anwendung prüfen.</dd>' +
         '<dt><span class="badge b-ext">externe Leitlinie</span></dt><dd>Dokument einer Fachgesellschaft, kein hausinternes Dokument.</dd>' +
@@ -183,6 +185,7 @@ window.SOP_START = function () {
     if (d.anlage && parent.length) h += '<p class="annex">Gehört zu: <a href="#/d/' + parent[0].slug + '">' + esc(parent[0].nr + ' ' + parent[0].titel) + '</a></p>';
     if (k === 'entw') h += '<p class="warn entw"><strong>Entwurf.</strong> Dieses Dokument ist noch nicht freigegeben und keine verbindliche Vorgabe.</p>';
     if (k === 'ohne') h += '<p class="warn ohne"><strong>Ohne Freigabevermerk.</strong> Das Quelldokument nennt keine Freigabe' + (d.stand ? ' (Stand: ' + esc(d.stand) + ')' : '') + '. Bitte Aktualität vor Anwendung prüfen.</p>';
+    if (k === 'ungepr') h += '<p class="warn ohne"><strong>Freigabe ungeprüft.</strong> Dieses Dokument trägt einen Freigabevermerk' + (d.stand ? ' (Stand: ' + esc(d.stand) + ')' : '') + ', ist aber eine Kopie aus einer Sammlung. Bitte die aktuelle Fassung in roXtra prüfen.</p>';
     if (k === 'ext') h += '<p class="warn ext"><strong>Externe Leitlinie.</strong> Kein hausinternes Dokument.</p>';
     if (overdue(d)) h += '<p class="warn rev"><strong>Revision fällig.</strong> Das Revisionsdatum (' + esc(d.revision) + ') ist überschritten.</p>';
     if (d.hinweis) h += '<p class="warn ohne">' + esc(d.hinweis) + '</p>';
@@ -199,6 +202,7 @@ window.SOP_START = function () {
     if (d.dokId) h += '<dt>Dok-ID (roXtra)</dt><dd>' + esc(d.dokId) + '</dd>';
     if (d.version) h += '<dt>Version</dt><dd>' + esc(d.version) + (d.roxRevision && d.roxRevision !== d.version ? ' (roXtra-Revision ' + esc(d.roxRevision) + ')' : '') + '</dd>';
     if (d.stand) h += '<dt>Stand</dt><dd>' + esc(d.stand) + '</dd>';
+    if (d.herkunft) h += '<dt>Herkunft</dt><dd>' + esc(d.herkunft) + '</dd>';
     if (d.autor) h += '<dt>Autor</dt><dd>' + esc(d.autor) + '</dd>';
     if (d.schutzklasse) h += '<dt>Schutzklasse</dt><dd>' + esc(d.schutzklasse) + '</dd>';
     if (d.stichworte) h += '<dt>Stichworte</dt><dd>' + esc(d.stichworte) + '</dd>';
@@ -214,6 +218,7 @@ window.SOP_START = function () {
     }
     h += '</aside></div>';
     app.innerHTML = h;
+    if (d.nurPdf) showPdf(d);
     linkFigures(document.getElementById('content'), d);
     if (!d.anlage && kids.length) linkAnnexes(document.getElementById('content'), kids);
     if (q) markInDom(document.getElementById('content'), q);
@@ -303,6 +308,26 @@ window.SOP_START = function () {
       node.parentNode.replaceChild(frag, node);
     });
     if (first) setTimeout(function () { first.scrollIntoView({ block: 'center' }); }, 60);
+  }
+
+  // Dokumente, die nur als PDF vorliegen: PDF direkt auf der Seite anzeigen
+  var pdfUrls = {};
+  function loadPdf(name) {
+    if (pdfUrls[name]) return Promise.resolve(pdfUrls[name]);
+    if (!window.SOP_KEY) return Promise.resolve('pdf/' + name);
+    return fetch('files/' + name + '.enc').then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(function (buf) {
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(buf, 0, 12) }, window.SOP_KEY, new Uint8Array(buf, 12));
+    }).then(function (pdf) { pdfUrls[name] = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' })); return pdfUrls[name]; });
+  }
+  function showPdf(d) {
+    var box = document.querySelector('#content .pdfview'); if (!box || !d.pdf) return;
+    var small = window.matchMedia('(max-width: 900px)').matches, det = document.querySelector('#content details.pdftext');
+    if (small) { box.innerHTML = '<p class="pdfhint">Dieses Dokument liegt als PDF vor. Bitte über „Original als PDF“ öffnen. Darunter steht eine einfache Textfassung.</p>'; if (det) det.open = true; return; }
+    box.innerHTML = '<p class="pdfhint">PDF wird geladen …</p>';
+    loadPdf(d.pdf).then(function (url) {
+      if (!document.body.contains(box)) return;
+      box.innerHTML = '<iframe class="pdfframe" title="' + esc(d.titel) + '" src="' + url + '#view=FitH"></iframe>';
+    }).catch(function () { box.innerHTML = '<p class="pdfhint">Das PDF konnte nicht geladen werden. Bitte „Original als PDF“ verwenden.</p>'; if (det) det.open = true; });
   }
 
   // Anlagen-PDF: liegt verschlüsselt auf dem Server und wird erst im Browser entschlüsselt
