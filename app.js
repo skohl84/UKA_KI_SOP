@@ -57,7 +57,7 @@ window.SOP_START = function () {
   function badges(d) {
     var k = statusKey(d), h = '<span class="badge b-' + k + '">' + STATUS_LABEL[k] + '</span>';
     var a = ageKey(d); if (a) h += '<span class="badge b-' + a + '">' + AGE_LABEL[a] + '</span>';
-    if (d.warnung) h = '<span class="badge b-abw">Abweichung von Leitlinie</span>' + h;
+    if (d.warnung) h = '<span class="badge b-abw">bitte prüfen</span>' + h;
     if (abgeloest(d)) h = '<span class="badge b-abg">abgelöst</span>' + h;
     else if (d.vergleich && d.vergleich.rolle === 'teilweise') h += '<span class="badge b-teil">teilweise überholt</span>';
     return h;
@@ -188,14 +188,35 @@ window.SOP_START = function () {
       (n != null ? '<span class="n">' + n + '</span>' : '') + '</button>';
   }
 
+  var ART = { F: 'möglicher Fehler', V: 'möglicherweise veraltet', L: 'Angabe fehlt', U: 'vorläufig' };
+  function warnTab(d) {
+    return '<table><thead><tr><th>Nr.</th><th>In diesem Dokument</th><th>Hinweis</th><th>Prüfung</th></tr></thead><tbody>' + d.warnung.punkte.map(function (x, i) {
+      return '<tr class="a-' + x[3] + (x[4] === 'verworfen' || x[4] === 'korrigiert' ? ' zu' : '') + '"><td>' + (i + 1) + '</td><td>' + esc(x[0]) + '</td><td><b class="art">' + ART[x[3]] + '</b> ' + esc(x[1]) + ' <i>(' + esc(x[2]) + ')</i></td><td>' + esc(x[4]) + (x[5] ? '<br><small>' + esc(x[5]) + '</small>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table>';
+  }
+  function warnHtml(d) {
+    var vor = d.warnung.punkte.some(function (x) { return x[3] === 'U'; });
+    return '<div class="abw" role="note"><strong>Achtung: möglicher Fehler oder veraltete Information</strong><p>Der Text des Dokuments ist unverändert. Die Punkte unten vor der Anwendung prüfen und im Zweifel den Hintergrund fragen.' + (d.warnung.gilt ? ' <b>' + esc(d.warnung.gilt) + '</b>' : '') + '</p>' + warnTab(d) +
+      '<small>' + (vor ? '„Vorläufig“ = die Leitlinie wurde noch nicht im Original gelesen. ' : '') + 'Abgleich vom ' + esc(D.warnungStand) + ' (KI-gestützt), fachlich noch nicht bestätigt und nicht abschließend. <a href="#/pruefliste">Alle offenen Punkte</a></small></div>';
+  }
+  function warnDocs() { return docs.filter(function (d) { return d.warnung; }); }
+  function renderPruefliste() {
+    document.title = 'Prüfliste · SOP-Sammlung';
+    var w = warnDocs().sort(function (a, b) { return a.titel.localeCompare(b.titel, 'de'); }), n = 0, o = 0;
+    w.forEach(function (d) { d.warnung.punkte.forEach(function (x) { n++; if (x[4] === 'offen') o++; }); });
+    app.innerHTML = '<p><a href="#/">← Übersicht</a></p><div class="intro"><h1>Prüfliste</h1><span class="count">' + o + ' von ' + n + ' Punkten offen, ' + w.length + ' Dokumente</span></div>' +
+      '<p>Mögliche Fehler und veraltete Angaben aus dem KI-gestützten Abgleich vom ' + esc(D.warnungStand) + '. Jeder Punkt wird einzeln fachlich geprüft.</p>' +
+      w.map(function (d) { return '<section class="abw pl"><h2><a href="#/d/' + d.slug + '">' + (d.nr ? esc(d.nr) + ' ' : '') + esc(d.titel) + '</a></h2>' + warnTab(d) + '</section>'; }).join('');
+  }
+
   function notfallHtml() {
     if (!D.notfall) return '';
     return '<section class="notfall" aria-labelledby="nf"><h2 id="nf">Notfälle im Dienst</h2><div class="nfgrid">' + D.notfall.map(function (g) {
       return '<div class="nf"><h3>' + esc(g[0]) + '</h3><ul>' + g[1].map(function (l) {
         var d = bySlug(l[0]), a = ageKey(d), jahr = (d.gueltigAb || d.stand || '').match(/\d{4}/), n = a === 'rev' ? 'Revision fällig' : '';
-        return '<li><a href="' + docHref(l[0], l[2]) + '">' + esc(l[1]) + (l[2] ? ', S. ' + l[2] : '') + '</a> <small' + (a ? ' class="old"' : '') + '>' + (jahr ? jahr[0] : 'ohne Datum') + (n ? ', ' + n : '') + '</small>' + (d.warnung ? ' <b class="nfw">Abweichung</b>' : '') + '</li>';
+        return '<li><a href="' + docHref(l[0], l[2]) + '">' + esc(l[1]) + (l[2] ? ', S. ' + l[2] : '') + '</a> <small' + (a ? ' class="old"' : '') + '>' + (jahr ? jahr[0] : 'ohne Datum') + (n ? ', ' + n : '') + '</small>' + (d.warnung ? ' <b class="nfw">bitte prüfen</b>' : '') + '</li>';
       }).join('') + '</ul></div>';
-    }).join('') + '</div><p class="nfnote">Jahreszahl = Stand des Dokuments; rot = älter als 5 Jahre, ohne Datum oder Revision fällig. „Abweichung“ = Warnhinweis im Dokument beachten. Der Block ersetzt keine Notfallalarmierung.</p></section>';
+    }).join('') + '</div><p class="nfnote">Jahreszahl = Stand des Dokuments; rot = älter als 5 Jahre, ohne Datum oder Revision fällig. „Bitte prüfen“ = rote Box im Dokument beachten. Der Block ersetzt keine Notfallalarmierung. <a href="#/pruefliste">Prüfliste: mögliche Fehler und veraltete Angaben</a></p></section>';
   }
 
   function renderOverview() {
@@ -270,12 +291,7 @@ window.SOP_START = function () {
     if (k === 'ungepr') h += '<p class="warn ohne"><strong>Freigabe ungeprüft.</strong> Dieses Dokument trägt einen Freigabevermerk' + (d.stand ? ' (Stand: ' + esc(d.stand) + ')' : '') + ', ist aber eine Kopie aus einer Sammlung. Bitte die aktuelle Fassung in roXtra prüfen.</p>';
     if (k === 'ext') h += '<p class="warn ext"><strong>Externe Leitlinie.</strong> Kein hausinternes Dokument.</p>';
     if (overdue(d)) h += '<p class="warn rev"><strong>Revision fällig.</strong> Das Revisionsdatum (' + esc(d.revision) + ') ist überschritten.</p>';
-    if (d.warnung) {
-      h += '<div class="abw" role="note"><strong>Achtung: Angaben weichen von aktuellen Leitlinien ab</strong><p>Bis der Fachbereich entschieden hat, bitte vor der Anwendung prüfen und im Zweifel den Hintergrund fragen.' + (d.warnung.gilt ? ' ' + esc(d.warnung.gilt) : '') + '</p>' +
-        '<table><thead><tr><th>In diesem Dokument</th><th>Aktuelle Leitlinie</th></tr></thead><tbody>' + d.warnung.punkte.map(function (x) {
-          return '<tr><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + ' <i>(' + esc(x[2]) + ')</i></td></tr>'; }).join('') +
-        '</tbody></table><small>Abgleich vom ' + esc(D.warnungStand) + ' (KI-gestützt), fachlich noch nicht bestätigt. Nicht abschließend. Links zu den Leitlinien stehen darunter.</small></div>';
-    }
+    if (d.warnung) h += warnHtml(d);
     if (ageKey(d) === 'alt' && k !== 'ohne') h += '<p class="warn alt"><strong>Älter als 5 Jahre.</strong> Stand: ' + esc(d.stand || d.gueltigAb) + '. Kein Revisionsdatum angegeben.</p>';
     if (d.vergleich) {
       var v = d.vergleich, vk = { abgeloest: 'Abgelöste Fassung.', teilweise: 'Teilweise überholt.', info: 'Zusammengehörige Dokumente.' }[v.rolle];
@@ -484,6 +500,8 @@ window.SOP_START = function () {
       else if (page && cd && cd.nurPdf) showPdf(cd, page, true);
       if (r.path[2] && !(page && cd && cd.nurPdf)) { var el = document.getElementById(r.path[2]); if (el) { el.scrollIntoView(); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } }
       qInput.value = r.p.q || ''; qClear.hidden = !qInput.value;
+    } else if (r.path[0] === 'pruefliste') {
+      currentDoc = null; renderPruefliste(); window.scrollTo(0, 0);
     } else {
       currentDoc = null;
       state.q = r.p.q || ''; state.fach = FACH[r.p.f] ? r.p.f : ''; state.status = STATUS_LABEL[r.p.s] ? r.p.s : ''; state.alter = AGE_LABEL[r.p.a] ? r.p.a : '';
