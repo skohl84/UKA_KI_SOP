@@ -3,7 +3,7 @@ window.SOP_START = function () {
   'use strict';
   var D = window.SOP_DATA, docs = D.docs, FACH = D.fach;
   var app = document.getElementById('app'), qInput = document.getElementById('q'), qClear = document.getElementById('qclear');
-  var state = { q: '', fach: '', status: '' };
+  var state = { q: '', fach: '', status: '', alter: '' };
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   // Suche ohne Rücksicht auf Groß-/Kleinschreibung, Umlaute und ß
@@ -25,6 +25,7 @@ window.SOP_START = function () {
   }
 
   docs.forEach(function (d) {
+    if (d.seiten && d.seiten.length) { d.text = d.seiten.join(' '); d._pg = d.seiten.map(normKeep); }
     d._title = norm(d.titel + ' ' + d.nr);
     d._kw = norm(d.stichworte + ' ' + d.beschreibung + ' ' + d.typ + ' ' + d.dokId + ' ' + d.quelle + ' ' + d.fach.map(function (f) { return FACH[f]; }).join(' '));
     d._text = norm(d.text);
@@ -40,10 +41,24 @@ window.SOP_START = function () {
     return 'ohne';
   }
   var STATUS_LABEL = { frei: 'freigegeben', ungepr: 'Freigabe ungeprüft', entw: 'Entwurf', ohne: 'ohne Freigabevermerk', ext: 'externe Leitlinie' };
+  function bySlug(s) { return docs.filter(function (x) { return x.slug === s; })[0]; }
+  var old5 = (new Date().getFullYear() - 5) + new Date().toISOString().slice(4, 10);
+  // Aktualität: rev = Revisionsdatum überschritten, alt = Stand älter als 5 Jahre (ohne Revisionsdatum), unb = kein Datum
+  function ageKey(d) {
+    if (overdue(d)) return 'rev';
+    if (d.revisionISO) return '';
+    if (d.standISO) return d.standISO < old5 ? 'alt' : '';
+    return d.anlage ? '' : 'unb';
+  }
+  var AGE_LABEL = { rev: 'Revision fällig', alt: 'Stand älter als 5 Jahre', unb: 'Stand unbekannt' };
+  function abgeloest(d) { return !!(d.vergleich && d.vergleich.rolle === 'abgeloest'); }
+  function docHref(slug, page, q) { return '#/d/' + slug + (page ? '/p' + page : '') + (q ? '?q=' + encodeURIComponent(q) : ''); }
   function overdue(d) { return d.revisionISO && d.revisionISO < today; }
   function badges(d) {
     var k = statusKey(d), h = '<span class="badge b-' + k + '">' + STATUS_LABEL[k] + '</span>';
-    if (overdue(d)) h += '<span class="badge b-rev">Revision fällig</span>';
+    var a = ageKey(d); if (a) h += '<span class="badge b-' + a + '">' + AGE_LABEL[a] + '</span>';
+    if (abgeloest(d)) h = '<span class="badge b-abg">abgelöst</span>' + h;
+    else if (d.vergleich && d.vergleich.rolle === 'teilweise') h += '<span class="badge b-teil">teilweise überholt</span>';
     return h;
   }
 
@@ -63,9 +78,10 @@ window.SOP_START = function () {
         if (!s) ok = false;
         score += s;
       });
+      if (d.vergleich && d.vergleich.rolle === 'teilweise') score *= 0.3;   // überholte Fassungen hinter die aktuelle
       if (ok) res.push({ d: d, score: score });
     });
-    res.sort(function (a, b) { return b.score - a.score; });
+    res.sort(function (a, b) { return (abgeloest(a.d) - abgeloest(b.d)) || b.score - a.score; });
     return res;
   }
 
@@ -86,13 +102,58 @@ window.SOP_START = function () {
     });
     return out + esc(text.slice(pos));
   }
-  function snippet(d, q) {
-    var ts = termsKeep(q), nk = normKeep(d.text), best = -1;
-    for (var i = 0; i < ts.length; i++) { var p = nk.indexOf(ts[i]); if (p >= 0 && (best < 0 || p < best)) best = p; }
-    if (best < 0) return '';
-    var a = Math.max(0, best - 70), b = Math.min(d.text.length, best + 150);
-    if (a > 0) { var sp = d.text.indexOf(' ', a); if (sp > 0 && sp < best) a = sp + 1; }
-    return (a > 0 ? '… ' : '') + highlightPlain(d.text.slice(a, b), q) + (b < d.text.length ? ' …' : '');
+  // Ausschnitt um die Stelle, an der die meisten Suchwörter nah beieinander stehen
+  function excerpt(text, nk, ts, q) {
+    var pos = [];
+    ts.forEach(function (t, k) { var i = -1, n = 0; while ((i = nk.indexOf(t, i + 1)) >= 0 && n++ < 200) pos.push([i, k]); });
+    if (!pos.length) return '';
+    pos.sort(function (a, b) { return a[0] - b[0]; });
+    var best = pos[0][0], bn = 0;
+    pos.forEach(function (p, x) {
+      var seen = {}, n = 0;
+      for (var y = x; y < pos.length && pos[y][0] - p[0] < 140; y++) if (!seen[pos[y][1]]) { seen[pos[y][1]] = 1; n++; }
+      if (n > bn) { bn = n; best = p[0]; }
+    });
+    var a = Math.max(0, best - 60), b = Math.min(text.length, best + 160);
+    if (a > 0) { var sp = text.indexOf(' ', a); if (sp > 0 && sp < best) a = sp + 1; }
+    return (a > 0 ? '… ' : '') + highlightPlain(text.slice(a, b), q) + (b < text.length ? ' …' : '');
+  }
+  function snippet(d, q) { return excerpt(d.text, normKeep(d.text), termsKeep(q), q); }
+
+  // Fundstellen in PDF-Dokumenten: Seiten mit allen Suchwörtern, sonst Seiten mit einzelnen
+  function pageHits(d, q) {
+    var ts = termsKeep(q); if (!d._pg || !ts.length) return { list: [], all: true };
+    function find(all) {
+      var r = [];
+      d._pg.forEach(function (t, i) {
+        var n = ts.filter(function (x) { return t.indexOf(x) >= 0; }).length;
+        if (all ? n === ts.length : n) r.push({ p: i + 1, n: n });
+      });
+      return r;
+    }
+    var l = find(true), all = l.length > 0; if (!all) l = find(false);
+    var b = d.bevorzugt || [];
+    l.forEach(function (x) { x.pref = b.length && x.p >= b[0] && x.p <= b[1] ? 1 : 0; });
+    l.sort(function (x, y) { return y.pref - x.pref || (all ? 0 : y.n - x.n) || x.p - y.p; });
+    return { list: l, all: all };
+  }
+  function chapter(d, p) {
+    var h = '', u = '';
+    (d.kapitel || []).forEach(function (k) { if (k[1] > p) return; if (k[2]) u = k[0]; else { h = k[0]; u = ''; } });
+    if (/^(Slide|Page|PowerPoint)/.test(h)) h = '';
+    return h + (u ? (h ? ' › ' : '') + u : '');
+  }
+  function hitsHtml(d, q, max) {
+    var r = pageHits(d, q), ts = termsKeep(q);
+    function li(x) {
+      var c = chapter(d, x.p);
+      return '<li><a href="' + docHref(d.slug, x.p, q) + '"><b>S. ' + x.p + '</b>' + (c ? ' ' + esc(c) : '') + '</a><span>' + excerpt(d.seiten[x.p - 1], d._pg[x.p - 1], ts, q) + '</span></li>';
+    }
+    if (!r.list.length) return '';
+    var rest = r.list.slice(max);
+    return (r.all ? '' : '<p class="hitnote">Keine Seite enthält alle Suchwörter. Seiten mit einzelnen Wörtern:</p>') +
+      '<ul class="hits">' + r.list.slice(0, max).map(li).join('') + '</ul>' +
+      (rest.length ? '<details class="morehits"><summary>' + rest.length + (rest.length === 1 ? ' weitere Seite' : ' weitere Seiten') + '</summary><ul class="hits">' + rest.map(li).join('') + '</ul></details>' : '');
   }
 
   function itemHtml(d, q) {
@@ -106,14 +167,17 @@ window.SOP_START = function () {
     var href = '#/d/' + d.slug + (q ? '?q=' + encodeURIComponent(q) : '');
     return '<li class="item"><div><a class="t" href="' + href + '">' + (d.nr ? '<span class="nr">' + esc(d.nr) + '</span>' : '') +
       (q ? highlightPlain(d.titel, q) : esc(d.titel)) + '</a></div><div class="badges">' + badges(d) + '</div>' +
-      '<div class="meta">' + m.join('') + '</div>' + (q ? '<div class="snip">' + snippet(d, q) + '</div>' : '') + kidsLine(d, q) + '</li>';
+      '<div class="meta">' + m.join('') + '</div>' + (q ? '<div class="snip">' + ((d._pg && d._pg.length > 1 && hitsHtml(d, q, 3)) || snippet(d, q)) + '</div>' : '') + kidsLine(d, q) + '</li>';
   }
 
   function hasParent(d) { return d.anlage && related(d).length > 0; }
+  function inList(d) { return !hasParent(d) && !abgeloest(d); }
   function kidsLine(d, q) {
     if (d.anlage) { var p = related(d)[0]; return (q && p) ? '<div class="kids">Gehört zu: <a href="#/d/' + p.slug + '">' + esc(p.nr + ' ' + p.titel) + '</a></div>' : ''; }
-    var kids = related(d); if (!kids.length) return '';
-    return '<div class="kids">Anlagen/Anhänge: ' + kids.map(function (x) {
+    var olds = docs.filter(function (x) { return abgeloest(x) && x.vergleich.durch === d.slug; });
+    var o = olds.length ? '<div class="kids">Abgelöste Fassung: ' + olds.map(function (x) { return '<a href="#/d/' + x.slug + '">' + esc(x.titel) + (x.stand ? ' (' + esc(x.stand) + ')' : '') + '</a>'; }).join(' · ') + '</div>' : '';
+    var kids = related(d); if (!kids.length) return o;
+    return o + '<div class="kids">Anlagen/Anhänge: ' + kids.map(function (x) {
       var m = /(Anlage|Anhang)\s*\d+/.exec(x.titel), rest = x.titel.replace(d.titel, '').replace(/(Anlage|Anhang)\s*\d+\s*:?/, '').replace(/^[\s-]+|[\s-]+$/g, '');
       return '<a href="#/d/' + x.slug + '">' + esc((m ? m[0] : 'Anlage') + (rest ? ' ' + rest : '')) + '</a>';
     }).join(' · ') + '</div>';
@@ -123,15 +187,25 @@ window.SOP_START = function () {
       (n != null ? '<span class="n">' + n + '</span>' : '') + '</button>';
   }
 
+  function notfallHtml() {
+    if (!D.notfall) return '';
+    return '<section class="notfall" aria-labelledby="nf"><h2 id="nf">Notfälle im Dienst</h2><div class="nfgrid">' + D.notfall.map(function (g) {
+      return '<div class="nf"><h3>' + esc(g[0]) + '</h3><ul>' + g[1].map(function (l) {
+        var d = bySlug(l[0]), a = ageKey(d), jahr = (d.gueltigAb || d.stand || '').match(/\d{4}/), n = a === 'rev' ? 'Revision fällig' : '';
+        return '<li><a href="' + docHref(l[0], l[2]) + '">' + esc(l[1]) + (l[2] ? ', S. ' + l[2] : '') + '</a> <small' + (a ? ' class="old"' : '') + '>' + (jahr ? jahr[0] : 'ohne Datum') + (n ? ', ' + n : '') + '</small></li>';
+      }).join('') + '</ul></div>';
+    }).join('') + '</div><p class="nfnote">Jahreszahl = Stand des Dokuments; rot = älter als 5 Jahre, ohne Datum oder Revision fällig. Der Block ersetzt keine Notfallalarmierung.</p></section>';
+  }
+
   function renderOverview() {
     document.title = 'SOP-Sammlung · Klinik für Kinder- und Jugendmedizin';
-    var res = search(state.q), pool = res ? res.map(function (r) { return r.d; }) : docs.filter(function (d) { return !hasParent(d); });
-    var nAnnex = docs.length - docs.filter(function (d) { return !hasParent(d); }).length;
+    var res = search(state.q), pool = res ? res.map(function (r) { return r.d; }) : docs.filter(inList);
+    var nAnnex = docs.filter(hasParent).length, nOld = docs.filter(abgeloest).length;
     var filtered = pool.filter(function (d) {
-      return (!state.fach || d.fach.indexOf(state.fach) >= 0) && (!state.status || statusKey(d) === state.status);
+      return (!state.fach || d.fach.indexOf(state.fach) >= 0) && (!state.status || statusKey(d) === state.status) && (!state.alter || ageKey(d) === state.alter);
     });
     var h = '<div class="intro"><h1>' + (res ? 'Suchergebnisse für „' + esc(state.q) + '“' : 'Übersicht nach Fachbereichen') + '</h1>' +
-      '<span class="count">' + (res ? filtered.length + ' Treffer in ' + docs.length + ' Dokumenten' : filtered.length + ' von ' + pool.length + ' Dokumenten' + (nAnnex ? ' · ' + nAnnex + ' Anlagen/Anhänge beim jeweiligen Hauptdokument' : '')) + '</span></div>';
+      '<span class="count">' + (res ? filtered.length + ' Treffer in ' + docs.length + ' Dokumenten' : filtered.length + ' von ' + pool.length + ' Dokumenten' + (nAnnex ? ' · ' + nAnnex + ' Anlagen/Anhänge beim jeweiligen Hauptdokument' : '') + (nOld ? ' · ' + nOld + ' abgelöste Fassungen beim führenden Dokument' : '')) + '</span></div>';
     h += '<div class="filters"><span class="lbl">Fachbereich</span>' + chip('Alle', 'fach', '', null);
     Object.keys(FACH).forEach(function (f) {
       var n = pool.filter(function (d) { return d.fach.indexOf(f) >= 0; }).length;
@@ -142,7 +216,12 @@ window.SOP_START = function () {
       var n = pool.filter(function (d) { return statusKey(d) === s; }).length;
       h += chip(STATUS_LABEL[s], 'status', s, n);
     });
+    h += '</div><div class="filters"><span class="lbl">Aktualität</span>' + chip('Alle', 'alter', '', null);
+    ['rev', 'alt', 'unb'].forEach(function (s) {
+      h += chip(AGE_LABEL[s], 'alter', s, pool.filter(function (d) { return ageKey(d) === s; }).length);
+    });
     h += '</div>';
+    if (!res && !state.fach && !state.status && !state.alter) h = notfallHtml() + h;
     if (!filtered.length) {
       h += '<div class="empty">Kein Dokument gefunden. Bitte Suchbegriff oder Filter ändern.</div>';
     } else if (res) {
@@ -161,14 +240,16 @@ window.SOP_START = function () {
         '<dt><span class="badge b-entw">Entwurf</span></dt><dd>Noch nicht freigegeben. Nicht als verbindliche Vorgabe verwenden.</dd>' +
         '<dt><span class="badge b-ohne">ohne Freigabevermerk</span></dt><dd>Das Quelldokument enthält keine Angabe zur Freigabe. Aktualität vor Anwendung prüfen.</dd>' +
         '<dt><span class="badge b-ext">externe Leitlinie</span></dt><dd>Dokument einer Fachgesellschaft, kein hausinternes Dokument.</dd>' +
-        '<dt><span class="badge b-rev">Revision fällig</span></dt><dd>Das im Quelldokument genannte Revisionsdatum ist überschritten.</dd></dl>';
+        '<dt><span class="badge b-rev">Revision fällig</span></dt><dd>Das im Quelldokument genannte Revisionsdatum ist überschritten.</dd>' +
+        '<dt><span class="badge b-alt">Stand älter als 5 Jahre</span></dt><dd>Das Dokument nennt kein Revisionsdatum und wurde seit mehr als 5 Jahren nicht aktualisiert.</dd>' +
+        '<dt><span class="badge b-teil">teilweise überholt</span></dt><dd>Zu einem Teil des Inhalts gibt es in dieser Sammlung neuere Angaben. Redaktioneller Hinweis, fachlich noch nicht bestätigt.</dd></dl>';
     }
     app.innerHTML = h;
   }
 
   function people(list) { return list.map(function (p) { return esc(p.replace(/\s+\d{2}:\d{2}:\d{2}$/, '')); }).join('<br>'); }
 
-  function renderDoc(slug, q) {
+  function renderDoc(slug, q, page) {
     var d = docs.filter(function (x) { return x.slug === slug; })[0];
     if (!d) { app.innerHTML = '<div class="empty">Dokument nicht gefunden. <a href="#/">Zur Übersicht</a></div>'; return; }
     document.title = (d.nr ? d.nr + ' ' : '') + d.titel + ' · SOP-Sammlung';
@@ -184,11 +265,19 @@ window.SOP_START = function () {
     if (!d.anlage && kids.length) h += '<div class="annex"><strong>Anlagen und Anhänge zu diesem Dokument</strong>' + relList(kids) + '<p class="pdfmsg" role="status"></p></div>';
     if (d.anlage && parent.length) h += '<p class="annex">Gehört zu: <a href="#/d/' + parent[0].slug + '">' + esc(parent[0].nr + ' ' + parent[0].titel) + '</a></p>';
     if (k === 'entw') h += '<p class="warn entw"><strong>Entwurf.</strong> Dieses Dokument ist noch nicht freigegeben und keine verbindliche Vorgabe.</p>';
-    if (k === 'ohne') h += '<p class="warn ohne"><strong>Ohne Freigabevermerk.</strong> Das Quelldokument nennt keine Freigabe' + (d.stand ? ' (Stand: ' + esc(d.stand) + ')' : '') + '. Bitte Aktualität vor Anwendung prüfen.</p>';
+    if (k === 'ohne') h += '<p class="warn ohne"><strong>Ohne Freigabevermerk.</strong> Das Quelldokument nennt keine Freigabe' + (d.stand ? ' (Stand: ' + esc(d.stand) + ')' : '') + (ageKey(d) === 'alt' ? ' und ist älter als 5 Jahre' : '') + '. Bitte Aktualität vor Anwendung prüfen.</p>';
     if (k === 'ungepr') h += '<p class="warn ohne"><strong>Freigabe ungeprüft.</strong> Dieses Dokument trägt einen Freigabevermerk' + (d.stand ? ' (Stand: ' + esc(d.stand) + ')' : '') + ', ist aber eine Kopie aus einer Sammlung. Bitte die aktuelle Fassung in roXtra prüfen.</p>';
     if (k === 'ext') h += '<p class="warn ext"><strong>Externe Leitlinie.</strong> Kein hausinternes Dokument.</p>';
     if (overdue(d)) h += '<p class="warn rev"><strong>Revision fällig.</strong> Das Revisionsdatum (' + esc(d.revision) + ') ist überschritten.</p>';
+    if (ageKey(d) === 'alt' && k !== 'ohne') h += '<p class="warn alt"><strong>Älter als 5 Jahre.</strong> Stand: ' + esc(d.stand || d.gueltigAb) + '. Kein Revisionsdatum angegeben.</p>';
+    if (d.vergleich) {
+      var v = d.vergleich, vk = { abgeloest: 'Abgelöste Fassung.', teilweise: 'Teilweise überholt.', info: 'Zusammengehörige Dokumente.' }[v.rolle];
+      h += '<div class="warn vgl v-' + v.rolle + '"><strong>' + vk + '</strong> ' + esc(v.text) + '<br>Siehe: ' + v.zu.map(function (z) { return '<a href="' + docHref(z[0], z[2]) + '">' + esc(z[1]) + '</a>'; }).join(' · ') +
+        '<br><small>Redaktioneller Hinweis aus dem Dokumentenvergleich vom ' + esc(D.vergleichStand) + ' (KI-gestützt), fachlich noch nicht bestätigt.</small></div>';
+    }
     if (d.hinweis) h += '<p class="warn ohne">' + esc(d.hinweis) + '</p>';
+    var hits = q && d._pg && d._pg.length > 1 ? hitsHtml(d, q, 6) : '';
+    if (hits) h += '<div class="hitbox"><strong>Fundstellen für „' + esc(q) + '“</strong>' + hits + '</div>';
     h += '<div class="content" id="content">' + d.html + '</div></article><aside class="side">';
     h += '<div class="box status-' + k + '"><h2>Freigabestatus</h2><div class="big">' + STATUS_LABEL[k] + '</div><dl>';
     if (d.statusQuelle) h += '<dt>Herkunft der Angabe</dt><dd>' + esc(d.statusQuelle) + '</dd>';
@@ -218,10 +307,10 @@ window.SOP_START = function () {
     }
     h += '</aside></div>';
     app.innerHTML = h;
-    if (d.nurPdf) showPdf(d);
     linkFigures(document.getElementById('content'), d);
     if (!d.anlage && kids.length) linkAnnexes(document.getElementById('content'), kids);
-    if (q) markInDom(document.getElementById('content'), q);
+    if (q) markInDom(document.getElementById('content'), q, d.nurPdf);
+    if (d.nurPdf) showPdf(d, page || (hits ? pageHits(d, q).list[0].p : 0), !!page);
   }
 
   // Zusammengehörige Dokumente: gleiche Dokumentnummer (z. B. MED 022 und „MED 022 Anhang 1“)
@@ -286,7 +375,7 @@ window.SOP_START = function () {
     });
   }
 
-  function markInDom(root, q) {
+  function markInDom(root, q, still) {
     var ts = termsKeep(q); if (!ts.length) return;
     var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), nodes = [], n;
     while ((n = walker.nextNode())) nodes.push(n);
@@ -307,7 +396,7 @@ window.SOP_START = function () {
       frag.appendChild(document.createTextNode(text.slice(pos)));
       node.parentNode.replaceChild(frag, node);
     });
-    if (first) setTimeout(function () { first.scrollIntoView({ block: 'center' }); }, 60);
+    if (first && !still) setTimeout(function () { first.scrollIntoView({ block: 'center' }); }, 60);
   }
 
   // Dokumente, die nur als PDF vorliegen: PDF direkt auf der Seite anzeigen
@@ -319,14 +408,19 @@ window.SOP_START = function () {
       return crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(buf, 0, 12) }, window.SOP_KEY, new Uint8Array(buf, 12));
     }).then(function (pdf) { pdfUrls[name] = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' })); return pdfUrls[name]; });
   }
-  function showPdf(d) {
+  function isSmall() { return window.matchMedia('(max-width: 900px)').matches; }
+  function showPdf(d, page, scroll) {
     var box = document.querySelector('#content .pdfview'); if (!box || !d.pdf) return;
-    var small = window.matchMedia('(max-width: 900px)').matches, det = document.querySelector('#content details.pdftext');
-    if (small) { box.innerHTML = '<p class="pdfhint">Dieses Dokument liegt als PDF vor. Bitte über „Original als PDF“ öffnen. Darunter steht eine einfache Textfassung.</p>'; if (det) det.open = true; return; }
+    var small = isSmall(), det = document.querySelector('#content details.pdftext');
+    if (small) { box.innerHTML = '<p class="pdfhint">Dieses Dokument liegt als PDF vor. Bitte über „Original als PDF“ öffnen. Darunter steht eine automatisch ausgelesene Textfassung. <strong>In Tabellen können Zeilen verrutscht sein: Dosierungen immer im Original-PDF prüfen' + (page ? ' (S. ' + page + ')' : '') + '.</strong></p>'; if (det) det.open = true;
+      var pg = page && document.getElementById('p' + page); if (pg) setTimeout(function () { pg.scrollIntoView(); }, 60);
+      return; }
     box.innerHTML = '<p class="pdfhint">PDF wird geladen …</p>';
     loadPdf(d.pdf).then(function (url) {
       if (!document.body.contains(box)) return;
-      box.innerHTML = '<iframe class="pdfframe" title="' + esc(d.titel) + '" src="' + url + '#view=FitH"></iframe>';
+      box.innerHTML = '<iframe class="pdfframe" title="' + esc(d.titel) + '" src="' + url + '#' + (page ? 'page=' + page + '&' : '') + 'view=FitH"></iframe>';
+      box.dataset.page = page || '';
+      if (scroll) box.scrollIntoView({ block: 'start' });
     }).catch(function () { box.innerHTML = '<p class="pdfhint">Das PDF konnte nicht geladen werden. Bitte „Original als PDF“ verwenden.</p>'; if (det) det.open = true; });
   }
 
@@ -365,19 +459,21 @@ window.SOP_START = function () {
     if (state.q) a.push('q=' + encodeURIComponent(state.q));
     if (state.fach) a.push('f=' + state.fach);
     if (state.status) a.push('s=' + state.status);
+    if (state.alter) a.push('a=' + state.alter);
     return '#/' + (a.length ? '?' + a.join('&') : '');
   }
   var currentDoc = null;
   function route() {
     var r = parseHash();
     if (r.path[0] === 'd' && r.path[1]) {
-      var key = r.path[1] + '|' + (r.p.q || '');
-      if (currentDoc !== key) { renderDoc(r.path[1], r.p.q || ''); currentDoc = key; if (!r.path[2] && !r.p.q) window.scrollTo(0, 0); }
-      if (r.path[2]) { var el = document.getElementById(r.path[2]); if (el) { el.scrollIntoView(); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } }
+      var key = r.path[1] + '|' + (r.p.q || ''), pm = /^p(\d+)$/.exec(r.path[2] || ''), page = pm ? +pm[1] : 0, cd = bySlug(r.path[1]);
+      if (currentDoc !== key) { renderDoc(r.path[1], r.p.q || '', page); currentDoc = key; if (!r.path[2]) { if (!r.p.q || (cd && cd.nurPdf)) window.scrollTo(0, 0); } }
+      else if (page && cd && cd.nurPdf) showPdf(cd, page, true);
+      if (r.path[2] && !(page && cd && cd.nurPdf)) { var el = document.getElementById(r.path[2]); if (el) { el.scrollIntoView(); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } }
       qInput.value = r.p.q || ''; qClear.hidden = !qInput.value;
     } else {
       currentDoc = null;
-      state.q = r.p.q || ''; state.fach = FACH[r.p.f] ? r.p.f : ''; state.status = STATUS_LABEL[r.p.s] ? r.p.s : '';
+      state.q = r.p.q || ''; state.fach = FACH[r.p.f] ? r.p.f : ''; state.status = STATUS_LABEL[r.p.s] ? r.p.s : ''; state.alter = AGE_LABEL[r.p.a] ? r.p.a : '';
       if (document.activeElement !== qInput) qInput.value = state.q;
       qClear.hidden = !qInput.value;
       renderOverview();

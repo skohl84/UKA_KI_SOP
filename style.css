@@ -198,3 +198,36 @@ details.pdftext{margin-top:14px;border:1px solid var(--line);border-radius:8px;p
 details.pdftext summary{cursor:pointer;font-weight:600;color:var(--blue-d);font-size:14.5px}
 details.pdftext pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,Consolas,monospace;overflow-x:auto;margin:10px 0 4px;color:#222b36}
 @media print{.pdfview{display:none}details.pdftext{border:0;padding:0}}
+
+/* Notfallblock, Aktualität, Dokumentenvergleich, Fundstellen */
+.notfall{background:#fff;border:1px solid var(--line);border-top:4px solid var(--red);border-radius:var(--radius);padding:16px 20px 12px;margin:0 0 26px}
+.notfall h2{font-size:20px;margin:0 0 12px;color:var(--ink)}
+.nfgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px 26px}
+.nf h3{font-size:15.5px;margin:0 0 4px}
+.nf ul{list-style:none;margin:0;padding:0}
+.nf li{margin:0;font-size:14.5px;line-height:1.4;padding:3px 0}
+.nf a{text-decoration:none}.nf a:hover{text-decoration:underline}
+.nf small{color:var(--mute);font-size:12.5px;white-space:nowrap}
+.nf small.old{color:var(--red)}
+.nfnote{font-size:12.5px;color:var(--mute);margin:12px 0 0}
+.b-alt,.b-unb{background:#fff;border:1px solid #8a94a1;color:#4a5563}
+.b-teil{background:var(--amber-l);color:#5e3d00}
+.b-abg{background:#3b4552;color:#fff}
+.warn.alt{background:var(--grey-l);color:#333c48}
+.warn.vgl{background:var(--blue-l);color:var(--ink)}
+.warn.v-teilweise,.warn.v-abgeloest{background:var(--amber-l);color:#4a3100}
+.warn.vgl small{color:inherit;opacity:.85}
+.hits{list-style:none;margin:4px 0;padding:0}
+.hits li{margin:6px 0;font-size:14px;line-height:1.4}
+.hits li>a{display:block;text-decoration:none}
+.hits li>a:hover{text-decoration:underline}
+.hits li>span{color:#333c48}
+.hitnote{margin:4px 0;font-size:13px;color:var(--mute)}
+.morehits summary{cursor:pointer;color:var(--blue);font-size:13.5px}
+.hitbox{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:0 0 14px;max-height:340px;overflow:auto}
+.pdfview{scroll-margin-top:80px}
+.pg{scroll-margin-top:80px}
+.pg h4{margin:14px 0 2px;font-size:13px;color:var(--mute)}
+@media print{.notfall,.hitbox{display:none}}
+.pg h4 span{font-weight:500;color:var(--red)}
+@media (max-width:900px){details.pdftext pre{white-space:pre;font-size:12px}}
