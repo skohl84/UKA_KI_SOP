@@ -275,6 +275,12 @@ window.SOP_START = function () {
       h += '<div class="warn vgl v-' + v.rolle + '"><strong>' + vk + '</strong> ' + esc(v.text) + '<br>Siehe: ' + v.zu.map(function (z) { return '<a href="' + docHref(z[0], z[2]) + '">' + esc(z[1]) + '</a>'; }).join(' · ') +
         '<br><small>Redaktioneller Hinweis aus dem Dokumentenvergleich vom ' + esc(D.vergleichStand) + ' (KI-gestützt), fachlich noch nicht bestätigt.</small></div>';
     }
+    if (d.extern && d.extern.length) {
+      var yr = +(d.standISO || '0').slice(0, 4);
+      h += '<div class="annex extern"><strong>Externe Leitlinien zum Thema</strong><ul>' + d.extern.map(function (x) {
+        return '<li><a href="' + esc(x[3]) + '" target="_blank" rel="noopener">' + esc(x[0]) + '</a> <small>' + esc(x[1]) + (yr && x[2] > yr ? ' · <b>neuer als dieses Dokument</b>' : '') + '</small></li>';
+      }).join('') + '</ul></div>';
+    }
     if (d.hinweis) h += '<p class="warn ohne">' + esc(d.hinweis) + '</p>';
     var hits = q && d._pg && d._pg.length > 1 ? hitsHtml(d, q, 6) : '';
     if (hits) h += '<div class="hitbox"><strong>Fundstellen für „' + esc(q) + '“</strong>' + hits + '</div>';

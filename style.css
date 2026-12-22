@@ -231,3 +231,4 @@ details.pdftext pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,Consolas,mo
 @media print{.notfall,.hitbox{display:none}}
 .pg h4 span{font-weight:500;color:var(--red)}
 @media (max-width:900px){details.pdftext pre{white-space:pre;font-size:12px}}
+.extern ul{margin:4px 0 0;padding-left:1.2em}.extern li{margin:3px 0}.extern small{color:var(--mute)}.extern b{color:var(--red)}
