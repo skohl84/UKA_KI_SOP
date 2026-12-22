@@ -241,7 +241,7 @@ details.pdftext pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,Consolas,mo
 .abw td i{font-style:normal;color:#6b4a4a;font-size:.92em}
 
 .abw td:nth-child(2){width:38%}.abw td:first-child,.abw td:last-child{white-space:nowrap}.abw td small{margin:0;white-space:normal}
-.abw .art{display:inline-block;font-size:12px;border-radius:4px;padding:0 6px;background:#fbe3e3;color:#7a1a14}.abw .a-F .art{background:var(--red);color:#fff}.abw .a-U .art{background:var(--grey-l);color:#333c48}
+.abw .art{display:inline-block;font-size:12px;border-radius:4px;padding:0 6px;background:#fbe3e3;color:#7a1a14}.abw .a-B .art{background:var(--red);color:#fff}.abw .a-F .art{background:var(--amber-l);color:#5e3d00}.abw .a-U .art{background:var(--grey-l);color:#333c48}
 .abw tr.zu td{opacity:.55}.pl h2{font-size:16.5px;margin:0 0 8px}
 @media (max-width:600px){.abw td:last-child{white-space:normal}}
 @media (max-width:600px){.abw thead{display:none}.abw table,.abw tbody,.abw tr,.abw td{display:block;width:auto!important}.abw tr{border:1px solid #e5b9b9;margin:0 0 8px;padding:6px 8px;background:#fff}.abw table{background:none}.abw td{border:0;padding:2px 0}.abw td:first-child::before{content:"Punkt "}.abw td:first-child{font-weight:700}.abw td:nth-child(2)::before{content:"Im Dokument: ";font-weight:700}.abw td:last-child::before{content:"Prüfung: ";font-weight:700}}

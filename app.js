@@ -188,7 +188,7 @@ window.SOP_START = function () {
       (n != null ? '<span class="n">' + n + '</span>' : '') + '</button>';
   }
 
-  var ART = { F: 'möglicher Fehler', V: 'möglicherweise veraltet', L: 'Angabe fehlt', U: 'vorläufig' };
+  var ART = { B: 'Fehler belegt', F: 'unklar', V: 'möglicherweise veraltet', L: 'Angabe fehlt', U: 'vorläufig' };
   function warnTab(d) {
     return '<table><thead><tr><th>Nr.</th><th>In diesem Dokument</th><th>Hinweis</th><th>Prüfung</th></tr></thead><tbody>' + d.warnung.punkte.map(function (x, i) {
       return '<tr class="a-' + x[3] + (x[4] === 'verworfen' || x[4] === 'korrigiert' ? ' zu' : '') + '"><td>' + (i + 1) + '</td><td>' + esc(x[0]) + '</td><td><b class="art">' + ART[x[3]] + '</b> ' + esc(x[1]) + ' <i>(' + esc(x[2]) + ')</i></td><td>' + esc(x[4]) + (x[5] ? '<br><small>' + esc(x[5]) + '</small>' : '') + '</td></tr>';
@@ -197,7 +197,7 @@ window.SOP_START = function () {
   function warnHtml(d) {
     var vor = d.warnung.punkte.some(function (x) { return x[3] === 'U'; });
     return '<div class="abw" role="note"><strong>Achtung: möglicher Fehler oder veraltete Information</strong><p>Der Text des Dokuments ist unverändert. Die Punkte unten vor der Anwendung prüfen und im Zweifel den Hintergrund fragen.' + (d.warnung.gilt ? ' <b>' + esc(d.warnung.gilt) + '</b>' : '') + '</p>' + warnTab(d) +
-      '<small>' + (vor ? '„Vorläufig“ = die Leitlinie wurde noch nicht im Original gelesen. ' : '') + 'Abgleich vom ' + esc(D.warnungStand) + ' (KI-gestützt), fachlich noch nicht bestätigt und nicht abschließend. <a href="#/pruefliste">Alle offenen Punkte</a></small></div>';
+      '<small>' + (d.warnung.punkte.some(function (x) { return x[3] === 'B'; }) ? '„Fehler belegt“ = durch eine weitere Quelle gestützt, über die Korrektur entscheidet der Fachbereich. ' : '') + (vor ? '„Vorläufig“ = die Leitlinie wurde noch nicht im Original gelesen. ' : '') + 'Abgleich vom ' + esc(D.warnungStand) + ' (KI-gestützt), fachlich noch nicht bestätigt und nicht abschließend. <a href="#/pruefliste">Alle offenen Punkte</a></small></div>';
   }
   function warnDocs() { return docs.filter(function (d) { return d.warnung; }); }
   function renderPruefliste() {
