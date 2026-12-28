@@ -191,13 +191,13 @@ window.SOP_START = function () {
   var ART = { B: 'Fehler belegt', F: 'unklar', V: 'möglicherweise veraltet', L: 'Angabe fehlt', U: 'vorläufig' };
   function warnTab(d) {
     return '<table><thead><tr><th>Nr.</th><th>In diesem Dokument</th><th>Hinweis</th><th>Prüfung</th></tr></thead><tbody>' + d.warnung.punkte.map(function (x, i) {
-      return '<tr class="a-' + x[3] + (x[4] === 'verworfen' || x[4] === 'korrigiert' ? ' zu' : '') + '"><td>' + (i + 1) + '</td><td>' + esc(x[0]) + '</td><td><b class="art">' + ART[x[3]] + '</b> ' + esc(x[1]) + ' <i>(' + esc(x[2]) + ')</i></td><td>' + esc(x[4]) + (x[5] ? '<br><small>' + esc(x[5]) + '</small>' : '') + '</td></tr>';
+      return '<tr class="a-' + x[3] + (x[4] === 'verworfen' || x[4] === 'korrigiert' ? ' zu' : '') + '"><td>' + (i + 1) + '</td><td>' + esc(x[0]) + '</td><td><b class="art">' + ART[x[3]] + '</b> ' + esc(x[1]) + ' <i>(' + esc(x[2]) + ')</i></td><td>' + esc(x[4]) + (x[5] ? '<br><small>' + esc(x[5]) + '</small>' : '') + rueckHtml(x[10]) + '</td></tr>';
     }).join('') + '</tbody></table>';
   }
   function warnHtml(d) {
     var vor = d.warnung.punkte.some(function (x) { return x[3] === 'U'; });
     return '<div class="abw" role="note"><strong>Achtung: möglicher Fehler oder veraltete Information</strong><p>Der Text des Dokuments ist unverändert. Die Punkte unten vor der Anwendung prüfen und im Zweifel den Hintergrund fragen.' + (d.warnung.gilt ? ' <b>' + esc(d.warnung.gilt) + '</b>' : '') + '</p>' + warnTab(d) +
-      '<small>' + (d.warnung.punkte.some(function (x) { return x[3] === 'B'; }) ? '„Fehler belegt“ = durch eine weitere Quelle gestützt, über die Korrektur entscheidet der Fachbereich. ' : '') + (vor ? '„Vorläufig“ = die Leitlinie wurde noch nicht im Original gelesen. ' : '') + 'Abgleich vom ' + esc(D.warnungStand) + ' (KI-gestützt), fachlich noch nicht bestätigt und nicht abschließend. <a href="#/pruefliste">Alle offenen Punkte</a></small></div>';
+      '<small>' + (d.warnung.punkte.some(function (x) { return x[3] === 'B'; }) ? '„Fehler belegt“ = durch eine weitere Quelle gestützt, über die Korrektur entscheidet der Fachbereich. ' : '') + (vor ? '„Vorläufig“ = die Leitlinie wurde noch nicht im Original gelesen. ' : '') + 'Abgleich vom ' + esc(D.warnungStand) + ' (KI-gestützt), fachlich noch nicht bestätigt und nicht abschließend. <a href="#/pruefung/' + d.fach[0] + '/' + d.warnung.punkte[0][6] + '">Rückmeldung geben</a> · <a href="#/pruefliste">Alle offenen Punkte</a></small></div>';
   }
   function warnDocs() { return docs.filter(function (d) { return d.warnung; }); }
   function renderPruefliste() {
@@ -205,8 +205,115 @@ window.SOP_START = function () {
     var w = warnDocs().sort(function (a, b) { return a.titel.localeCompare(b.titel, 'de'); }), n = 0, o = 0;
     w.forEach(function (d) { d.warnung.punkte.forEach(function (x) { n++; if (x[4] === 'offen') o++; }); });
     app.innerHTML = '<p><a href="#/">← Übersicht</a></p><div class="intro"><h1>Prüfliste</h1><span class="count">' + o + ' von ' + n + ' Punkten offen, ' + w.length + ' Dokumente</span></div>' +
-      '<p>Mögliche Fehler und veraltete Angaben aus dem KI-gestützten Abgleich vom ' + esc(D.warnungStand) + '. Jeder Punkt wird einzeln fachlich geprüft.</p>' +
+      '<p>Mögliche Fehler und veraltete Angaben aus dem KI-gestützten Abgleich vom ' + esc(D.warnungStand) + '. Jeder Punkt wird einzeln fachlich geprüft. Runde 1 enthält nur klare Widersprüche; Angaben innerhalb der Leitlinienspanne und fehlende Angaben sind zurückgestellt.</p><p><a class="pbtn" href="#/pruefung">Zu den Prüfseiten der Fachabteilungen</a></p>' +
       w.map(function (d) { return '<section class="abw pl"><h2><a href="#/d/' + d.slug + '">' + (d.nr ? esc(d.nr) + ' ' : '') + esc(d.titel) + '</a></h2>' + warnTab(d) + '</section>'; }).join('');
+  }
+
+  /* Prüfseiten je Fachabteilung: Antworten bleiben im Browser, Versand als vorbereitete E-Mail */
+  var RK = 'sop_rueck_v1', rueck = { name: '', a: {}, sent: {} };
+  try { var _r = JSON.parse(localStorage.getItem(RK) || 'null'); if (_r && _r.a) rueck = { name: _r.name || '', a: _r.a, sent: _r.sent || {} }; } catch (e) { /* ohne Speicher weiter */ }
+  function saveRueck() { try { localStorage.setItem(RK, JSON.stringify(rueck)); } catch (e) { /* ohne Speicher weiter */ } }
+  function rueckHtml(l) {
+    return (l || []).map(function (r) { return '<br><small>Rückmeldung ' + esc(r.name) + ', ' + esc(r.datum) + ': <b>' + esc(r.antwort || 'nur Kommentar') + '</b>' + (r.kommentar ? '. ' + esc(r.kommentar) : '') + '</small>'; }).join('');
+  }
+  function pGruppen(f) { /* gleiche Frage in mehreren Dokumenten = eine Karte */
+    var g = [], idx = {};
+    warnDocs().filter(function (d) { return d.fach.indexOf(f) >= 0; }).sort(function (a, b) { return a.titel.localeCompare(b.titel, 'de'); }).forEach(function (d) {
+      d.warnung.punkte.forEach(function (x) {
+        if (x[4] === 'verworfen' || x[4] === 'korrigiert') return;
+        if (!idx[x[7]]) { idx[x[7]] = { id: x[6], frage: x[7], ant: x[8], p: [] }; g.push(idx[x[7]]); }
+        idx[x[7]].p.push([d, x]);
+      });
+    });
+    return g;
+  }
+  function pDone(g) { var a = rueck.a[g.id]; return !!(a && (a.n || a.k)); }
+  function dName(d) { return (d.nr ? d.nr + ' ' : '') + d.titel; }
+  function renderPruefung() {
+    document.title = 'Prüfseiten · SOP-Sammlung';
+    app.innerHTML = '<p><a href="#/">← Übersicht</a></p><div class="intro"><h1>Prüfseiten der Fachabteilungen</h1></div>' +
+      '<p>Hier stehen Stellen, an denen unsere Dokumente einer Leitlinie, einer Fachinformation oder einem anderen Dokument der Klinik klar widersprechen. Bitte die eigene Abteilung öffnen und die Fragen per Klick beantworten.</p><div class="pfach">' +
+      Object.keys(FACH).map(function (f) {
+        var g = pGruppen(f), n = g.filter(pDone).length;
+        return g.length ? '<a href="#/pruefung/' + f + '"><b>' + esc(FACH[f]) + '</b><span>' + g.length + (g.length === 1 ? ' Frage' : ' Fragen') + (n ? ', ' + n + ' beantwortet' : '') + '</span></a>' : '<div><b>' + esc(FACH[f]) + '</b><span>keine Fragen in Runde 1</span></div>';
+      }).join('') + '</div><p class="nfnote">KI-gestützter Abgleich vom ' + esc(D.warnungStand) + '. Angaben innerhalb der Leitlinienspanne, fehlende Angaben und Kleinigkeiten sind für eine spätere Runde zurückgestellt.</p>';
+  }
+  function pKarte(g, i) {
+    var a = rueck.a[g.id] || {}, gleich = {};
+    return '<section class="pk' + (pDone(g) ? ' ok' : '') + '" id="p-' + g.id + '"><h2><span>' + (i + 1) + '</span> ' + esc(g.frage) + '</h2>' +
+      g.p.map(function (y) {
+        var d = y[0], x = y[1], z = x[9], hin = x[1] + '|' + x[2], b = !gleich[hin]; gleich[hin] = 1;
+        return '<div class="pd"><p class="pq"><a href="' + docHref(d.slug, z && d.nurPdf ? z.s : 0) + '">' + esc(dName(d)) + '</a>' + (z && z.s ? ', S. ' + z.s : '') + '</p>' +
+          '<div class="pv"><div><h3>Bei uns steht</h3><p>' + esc(x[0]) + '</p>' + (z ? '<details><summary>Wortlaut im Dokument</summary><blockquote>' + z.t.map(esc).join('<br>') + '</blockquote></details>' : '') + '</div>' +
+          (b ? '<div class="pl2"><h3>' + (x[3] === 'B' ? 'Bedenken, Fehler belegt' : 'Leitlinie oder Quelle') + '</h3><p>' + esc(x[1]) + '</p><small>' + esc(x[2]) + '</small></div>' : '<div class="pl2"><p>Wie oben.</p></div>') + '</div>' + ((x[10] || []).length ? '<div class="pr">Schon eingegangen:' + rueckHtml(x[10]) + '</div>' : '') + '</div>';
+      }).join('') +
+      '<div class="pa" role="group" aria-label="' + esc(g.frage) + '">' + g.ant.map(function (t) { return '<button type="button" data-id="' + g.id + '" data-t="' + esc(t) + '" aria-pressed="' + (a.n === t) + '">' + esc(t) + '</button>'; }).join('') + '</div>' +
+      '<label class="pc">Kommentar (freiwillig)<textarea rows="2" maxlength="600" data-id="' + g.id + '">' + esc(a.k || '') + '</textarea></label></section>';
+  }
+  function pText(f, gs) {
+    var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; };
+    var L = ['SOP-RUECKMELDUNG 1', 'Abteilung: ' + f, 'Name: ' + rueck.name, 'Datum: ' + z(d.getDate()) + '.' + z(d.getMonth() + 1) + '.' + d.getFullYear(), ''];
+    gs.filter(pDone).forEach(function (g) {
+      var a = rueck.a[g.id];
+      L.push('[' + g.p.map(function (y) { return y[1][6]; }).join('+') + '] ' + g.frage, 'Antwort: ' + (a.n || '-'));
+      if (a.k) L.push('Kommentar: ' + a.k.replace(/\s+/g, ' ').trim());
+      L.push('');
+    });
+    return L.concat('ENDE').join('\r\n');
+  }
+  function renderPruefFach(f, ziel) {
+    var gs = pGruppen(f);
+    document.title = 'Prüfseite ' + FACH[f] + ' · SOP-Sammlung';
+    app.innerHTML = '<p><a href="#/pruefung">← Alle Prüfseiten</a></p><div class="intro"><h1>Prüfseite ' + esc(FACH[f]) + '</h1><span class="count" id="pz"></span></div>' +
+      '<form id="pn" class="pn"></form>' + (gs.length ? gs.map(pKarte).join('') : '<p>Für diese Abteilung gibt es in Runde 1 keine Fragen.</p>') +
+      (gs.length ? '<section class="ps"><h2>Rückmeldung absenden</h2><p>Der Knopf öffnet eine fertige E-Mail an ' + esc(D.rueckMail) + '. Sie müssen sie nur noch abschicken. Teilantworten sind möglich. Bitte keine Patientendaten eintragen.</p><button type="button" id="psend" class="pbtn">E-Mail öffnen</button> <button type="button" id="pcopy" class="pbtn2">Text kopieren</button><p id="pmsg" role="status"></p></section>' : '');
+    function nameBox(edit) {
+      var el = document.getElementById('pn');
+      el.innerHTML = rueck.name && !edit ? '<span>Rückmeldung von <b>' + esc(rueck.name) + '</b></span> <button type="button" class="pbtn2" id="pnew">Ändern</button>'
+        : '<label for="pname">Bitte einmal Ihren Nachnamen eingeben. Danach können Sie antworten.</label><div><input id="pname" autocomplete="family-name" maxlength="60" value="' + esc(rueck.name) + '"><button class="pbtn">Speichern</button></div><p id="pnerr" role="alert"></p>';
+      var nw = document.getElementById('pnew'); if (nw) nw.onclick = function () { nameBox(true); document.getElementById('pname').focus(); };
+      stand();
+    }
+    function stand() {
+      var n = gs.filter(pDone).length; document.getElementById('pz').textContent = n + ' von ' + gs.length + ' beantwortet';
+      app.querySelectorAll('.pa button,.pc textarea').forEach(function (b) { b.disabled = !rueck.name; });
+      ['psend', 'pcopy'].forEach(function (i) { var b = document.getElementById(i); if (b) b.disabled = !rueck.name || !n; });
+      if (rueck.sent[f] && document.getElementById('pmsg') && !document.getElementById('pmsg').textContent) document.getElementById('pmsg').textContent = 'Zuletzt vorbereitet am ' + rueck.sent[f] + '.';
+    }
+    function set(id, k, v) { var a = rueck.a[id] || (rueck.a[id] = {}); a[k] = v; if (!a.n && !a.k) delete rueck.a[id]; saveRueck(); document.getElementById('p-' + id).classList.toggle('ok', !!rueck.a[id]); stand(); }
+    function copy(t) {
+      function alt() { var x = document.createElement('textarea'); x.value = t; x.style.position = 'fixed'; x.style.opacity = '0'; document.body.appendChild(x); x.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; } x.remove(); return ok; }
+      return navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t).then(function () { return true; }, alt) : Promise.resolve(alt());
+    }
+    function msg(t) { document.getElementById('pmsg').textContent = t; }
+    document.getElementById('pn').onsubmit = function (e) {
+      e.preventDefault(); var inp = document.getElementById('pname'), v = inp.value.replace(/\s+/g, ' ').trim();
+      if (!/[A-Za-zÀ-ž]{2}/.test(v)) { document.getElementById('pnerr').textContent = 'Bitte den Nachnamen eingeben.'; inp.focus(); return; }
+      rueck.name = v; saveRueck(); nameBox();
+    };
+    app.querySelectorAll('.pa button').forEach(function (b) { b.onclick = function () {
+      var an = b.getAttribute('aria-pressed') !== 'true';
+      b.parentNode.querySelectorAll('button').forEach(function (o) { o.setAttribute('aria-pressed', 'false'); }); b.setAttribute('aria-pressed', String(an));
+      set(b.dataset.id, 'n', an ? b.dataset.t : '');
+      if (an && /^(Ander|Ja, aber|Ja, µg\/kg\/h, aber)|im Kommentar/.test(b.dataset.t)) app.querySelector('textarea[data-id="' + b.dataset.id + '"]').focus();
+    }; });
+    app.querySelectorAll('.pc textarea').forEach(function (t) { t.oninput = function () { set(t.dataset.id, 'k', t.value.trim()); }; });
+    if (gs.length) {
+      document.getElementById('pcopy').onclick = function () { copy(pText(f, gs)).then(function (ok) { msg(ok ? 'Kopiert. Bitte in eine E-Mail an ' + D.rueckMail + ' einfügen.' : 'Kopieren ist hier nicht möglich.'); }); };
+      document.getElementById('psend').onclick = function () {
+        var t = pText(f, gs), kopf = 'mailto:' + D.rueckMail + '?subject=' + encodeURIComponent('SOP-Rückmeldung ' + FACH[f] + ', ' + rueck.name) + '&body=', u = kopf + encodeURIComponent(t);
+        rueck.sent[f] = new Date().toLocaleDateString('de-DE'); saveRueck();
+        if (u.length <= 1900) { msg('E-Mail ist vorbereitet. Bitte dort auf Senden klicken.'); location.href = u; return; }
+        copy(t).then(function (ok) {
+          if (!ok) { msg('Die Rückmeldung ist zu lang für eine automatische E-Mail und Kopieren ist hier nicht möglich. Bitte in kleineren Teilen senden.'); return; }
+          msg('Der Text ist kopiert, weil er für eine automatische E-Mail zu lang ist. Bitte in der geöffneten E-Mail mit Strg+V einfügen und senden.');
+          location.href = kopf + encodeURIComponent('Bitte hier den kopierten Text einfügen (Strg+V):\r\n\r\n');
+        });
+      };
+    }
+    nameBox();
+    var el = null; if (ziel) gs.forEach(function (g) { if (g.p.some(function (y) { return y[1][6] === ziel; })) el = document.getElementById('p-' + g.id); });
+    if (el && rueck.name) el.scrollIntoView(); else window.scrollTo(0, 0);
   }
 
   function notfallHtml() {
@@ -216,7 +323,7 @@ window.SOP_START = function () {
         var d = bySlug(l[0]), a = ageKey(d), jahr = (d.gueltigAb || d.stand || '').match(/\d{4}/), n = a === 'rev' ? 'Revision fällig' : '';
         return '<li><a href="' + docHref(l[0], l[2]) + '">' + esc(l[1]) + (l[2] ? ', S. ' + l[2] : '') + '</a> <small' + (a ? ' class="old"' : '') + '>' + (jahr ? jahr[0] : 'ohne Datum') + (n ? ', ' + n : '') + '</small>' + (d.warnung ? ' <b class="nfw">bitte prüfen</b>' : '') + '</li>';
       }).join('') + '</ul></div>';
-    }).join('') + '</div><p class="nfnote">Jahreszahl = Stand des Dokuments; rot = älter als 5 Jahre, ohne Datum oder Revision fällig. „Bitte prüfen“ = rote Box im Dokument beachten. Der Block ersetzt keine Notfallalarmierung. <a href="#/pruefliste">Prüfliste: mögliche Fehler und veraltete Angaben</a></p></section>';
+    }).join('') + '</div><p class="nfnote">Jahreszahl = Stand des Dokuments; rot = älter als 5 Jahre, ohne Datum oder Revision fällig. „Bitte prüfen“ = rote Box im Dokument beachten. Der Block ersetzt keine Notfallalarmierung. <a href="#/pruefung">Prüfseiten der Fachabteilungen</a> · <a href="#/pruefliste">Prüfliste: mögliche Fehler und veraltete Angaben</a></p></section>';
   }
 
   function renderOverview() {
@@ -500,6 +607,8 @@ window.SOP_START = function () {
       else if (page && cd && cd.nurPdf) showPdf(cd, page, true);
       if (r.path[2] && !(page && cd && cd.nurPdf)) { var el = document.getElementById(r.path[2]); if (el) { el.scrollIntoView(); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } }
       qInput.value = r.p.q || ''; qClear.hidden = !qInput.value;
+    } else if (r.path[0] === 'pruefung') {
+      currentDoc = null; if (FACH[r.path[1]]) renderPruefFach(r.path[1], r.path[2]); else { renderPruefung(); window.scrollTo(0, 0); }
     } else if (r.path[0] === 'pruefliste') {
       currentDoc = null; renderPruefliste(); window.scrollTo(0, 0);
     } else {
