@@ -213,7 +213,7 @@ window.SOP_START = function () {
 
   /* Prüfseiten je Fachabteilung: Antworten bleiben im Browser, Versand als vorbereitete E-Mail */
   var RK = 'sop_rueck_v1', rueck = { name: '', a: {}, sent: {} };
-  try { var _r = JSON.parse(localStorage.getItem(RK) || 'null'); if (_r && _r.a) rueck = { name: _r.name || '', a: _r.a, sent: _r.sent || {} }; } catch (e) { /* ohne Speicher weiter */ }
+  try { var _r = JSON.parse(localStorage.getItem(RK) || 'null'); if (_r && _r.a) rueck = { name: _r.name || '', a: _r.a, sent: _r.sent || {}, e: _r.e || {} }; } catch (e) { /* ohne Speicher weiter */ }
   function saveRueck() { try { localStorage.setItem(RK, JSON.stringify(rueck)); } catch (e) { /* ohne Speicher weiter */ } }
   function rueckHtml(l) {
     return (l || []).map(function (r) { return '<br><small>Rückmeldung ' + esc(r.name) + ', ' + esc(r.datum) + ': <b>' + esc(r.antwort || 'nur Kommentar') + '</b>' + (r.kommentar ? '. ' + esc(r.kommentar) : '') + '</small>'; }).join('');
@@ -319,6 +319,78 @@ window.SOP_START = function () {
     if (el && rueck.name) el.scrollIntoView(); else window.scrollTo(0, 0);
   }
 
+  /* KI-Espressi: Kurzfassungen der AWMF-Leitlinien, getrennt von den SOPs, mit Rückmeldung zur ärztlichen Prüfung */
+  var ESP = (D.espresso && D.espresso.liste) || [], TASSE = '<svg class="tasse" viewBox="0 0 64 56" aria-hidden="true"><g fill="none" stroke="#00549f" stroke-width="2.6" stroke-linecap="round"><path d="M23 14c-4-4 4-6 0-11M33 14c-4-4 4-6 0-11" stroke="#8a5a34"/><path d="M46 25h4a7 7 0 0 1 0 14h-6"/></g><path d="M10 20h36v12a14 14 0 0 1-14 14h-8a14 14 0 0 1-14-14z" fill="#00549f"/><path d="M13.5 22.5h29v4h-29z" fill="#8a5a34"/><rect x="4" y="49" width="48" height="4" rx="2" fill="#00549f"/></svg>';
+  var EURT = ['Stimmt so', 'Fehler gefunden', 'Etwas fehlt', 'Unklar formuliert'];
+  ESP.forEach(function (e) { e._t = norm(e.titel + ' ' + e.nr); e._x = norm(e.html.replace(/<[^>]+>/g, ' ') + ' ' + e.name + ' Espresso'); });
+  if (!rueck.e) rueck.e = {};
+  function eDone(e) { var a = rueck.e[e.nr]; return !!(a && a.n); }
+  function eStatus(e) { return e.frei ? '<span class="badge b-frei">geprüft: ' + esc(e.frei) + '</span>' : '<span class="badge b-entw">KI-erstellt, nicht ärztlich geprüft</span>'; }
+  function eItem(e) {
+    return '<li class="item esp"><div>' + TASSE + '<a class="t" href="#/espresso/' + e.nr + '">' + esc(e.titel) + '</a></div><div class="badges">' + eStatus(e) + '</div><div class="meta"><span>' + esc(e.daten.split(/ (?:Federf|Herausgeber|Träger)/)[0]) + '</span>' +
+      (e.rueck.length ? '<span>' + e.rueck.length + (e.rueck.length === 1 ? ' Rückmeldung' : ' Rückmeldungen') + '</span>' : '') + (eDone(e) ? '<span><b>von Ihnen geprüft</b></span>' : '') + '</div></li>';
+  }
+  function eSuche(q) {
+    var ts = terms(q); if (!ts.length) return [];
+    return ESP.map(function (e) { var s = 0, ok = ts.every(function (t) { var a = e._t.indexOf(t) >= 0, b = e._x.indexOf(t) >= 0; s += (a ? 10 : 0) + (b ? 1 : 0); return a || b; }); return { e: e, s: ok ? s : 0 }; })
+      .filter(function (x) { return x.s; }).sort(function (a, b) { return b.s - a.s; }).map(function (x) { return x.e; });
+  }
+  function eTreffer(q) {
+    var l = eSuche(q); if (!l.length) return '';
+    var li = l.map(eItem);
+    return '<section class="group espgroup"><h2>KI-Espresso: Kurzfassungen der AWMF-Leitlinien<small>' + l.length + ' Treffer</small></h2><ul class="list">' + li.slice(0, 3).join('') + '</ul>' + (li.length > 3 ? '<details class="morehits"><summary>' + (li.length - 3) + ' weitere</summary><ul class="list">' + li.slice(3).join('') + '</ul></details>' : '') + '</section>';
+  }
+  function eStart() {
+    return ESP.length ? '<section class="espstart">' + TASSE + '<div><h2><a href="#/espresso">KI-Espresso AWMF</a></h2><p>' + ESP.length + ' AWMF-Leitlinien als Kurzfassung für die Praxis, je 2 Seiten. Von KI erstellt, <b>ärztliche Prüfung läuft</b>.</p></div><a class="pbtn" href="#/espresso">Lesen und prüfen</a></section>' : '';
+  }
+  function eZuSop(slug) {
+    var l = ESP.filter(function (e) { return e.sops.indexOf(slug) >= 0; });
+    return l.length ? '<div class="annex espbox"><strong>KI-Espresso zum Thema</strong><ul class="rel">' + l.map(function (e) { return '<li>' + TASSE + '<a href="#/espresso/' + e.nr + '">' + esc(e.titel) + '</a></li>'; }).join('') + '</ul><small>Kurzfassung der AWMF-Leitlinie, kein hausinternes Dokument.</small></div>' : '';
+  }
+  function renderEspressi() {
+    document.title = 'KI-Espresso AWMF · SOP-Sammlung';
+    app.innerHTML = '<p><a href="#/">← Übersicht</a></p><div class="intro"><h1>' + TASSE + ' KI-Espresso AWMF</h1><span class="count">' + ESP.filter(eDone).length + ' von ' + ESP.length + ' von Ihnen geprüft</span></div>' +
+      '<p class="warn entw"><strong>Von KI erstellt, noch nicht ärztlich geprüft.</strong> Nicht als Grundlage für Dosierungen verwenden. Verbindlich ist die Originalleitlinie.</p>' +
+      '<p>Bitte prüfen: eigenen Fachbereich wählen, Kurzfassung lesen, unten auf der Seite per Klick bewerten.</p><nav class="filters" aria-label="Fachbereiche">' +
+      Object.keys(FACH).map(function (f) { var n = ESP.filter(function (e) { return e.fach === f; }).length; return n ? '<a class="chip" href="#/espresso/f-' + f + '">' + esc(FACH[f]) + '<span class="n">' + n + '</span></a>' : ''; }).join('') + '</nav>' +
+      Object.keys(FACH).map(function (f) {
+        var l = ESP.filter(function (e) { return e.fach === f; }).sort(function (a, b) { return a.titel.localeCompare(b.titel, 'de'); });
+        return l.length ? '<section class="group" id="f-' + f + '"><h2>' + esc(FACH[f]) + '<small>' + l.length + '</small></h2><ul class="list">' + l.map(eItem).join('') + '</ul></section>' : '';
+      }).join('');
+  }
+  function renderEspresso(nr) {
+    var e = ESP.filter(function (x) { return x.nr === nr; })[0]; if (!e) { renderEspressi(); return; }
+    var a = rueck.e[nr] || {}, l = ESP.filter(function (x) { return x.fach === e.fach; }).sort(function (x, y) { return x.titel.localeCompare(y.titel, 'de'); }), nx = l[(l.indexOf(e) + 1) % l.length];
+    document.title = e.titel + ' · KI-Espresso';
+    app.innerHTML = '<p><a href="#/espresso">← Alle KI-Espressi</a></p><div class="doc"><article class="paper"><header><div class="kicker">KI-Espresso AWMF · ' + esc(FACH[e.fach]) + '</div>' + TASSE + '<h1>' + esc(e.titel) + '</h1><p class="docline">' + eStatus(e) + '<span>' + esc(e.daten) + '</span></p>' +
+      (e.frei ? '' : '<p class="warn entw"><strong>Von KI erstellt, noch nicht ärztlich geprüft.</strong> Nicht als Grundlage für Dosierungen verwenden. Verbindlich ist die Originalleitlinie.</p>') + '</header><div class="content espresso" id="content">' + e.html + '</div></article><aside class="side"><div class="box"><h2>Quelle</h2><p><a href="' + esc(e.link) + '" target="_blank" rel="noopener">Originalleitlinie öffnen</a></p><p>Graue Seitenzahlen verweisen auf die Originalleitlinie.</p><p class="srcbtns"><button class="btn pdf" type="button" data-pdf="' + esc(e.pdf) + '" data-name="' + esc(e.name) + '" data-label="Espresso als PDF">Espresso als PDF</button><a class="btn" href="#ebew" id="ezu">Zur Bewertung</a></p><p class="pdfmsg" role="status"></p></div>' +
+      (e.sops.length ? '<div class="box"><h2>Unsere Dokumente zum Thema</h2><ul class="toc">' + e.sops.map(function (s) { return '<li><a href="#/d/' + s + '">' + esc(dName(bySlug(s))) + '</a></li>'; }).join('') + '</ul></div>' : '') + '</aside></div>' +
+      '<section class="pk ebew" id="ebew"><h2>Stimmt diese Kurzfassung?</h2>' + (e.rueck.length ? '<div class="pr">Schon eingegangen:' + rueckHtml(e.rueck) + '</div>' : '') + '<label class="pc" for="ename">Ihr Nachname</label><input id="ename" class="ename" autocomplete="family-name" maxlength="60" value="' + esc(rueck.name) + '">' +
+      '<div class="pa" role="group" aria-label="Bewertung">' + EURT.map(function (t) { return '<button type="button" data-t="' + t + '" aria-pressed="' + (a.n === t) + '">' + t + '</button>'; }).join('') + '</div>' +
+      '<label class="pc">Was soll geändert werden? Bitte Abschnitt nennen, wenn möglich mit Quelle.<textarea id="ek" rows="3" maxlength="1200">' + esc(a.k || '') + '</textarea></label><p>Der Knopf öffnet eine fertige E-Mail an ' + esc(D.rueckMail) + '. Bitte keine Patientendaten eintragen.</p>' +
+      '<button type="button" class="pbtn" id="esend">E-Mail öffnen</button> <button type="button" class="pbtn2" id="ecopy">Text kopieren</button> ' + (nx !== e ? '<a class="pbtn2" href="#/espresso/' + nx.nr + '">Nächster: ' + esc(nx.titel) + '</a>' : '') + '<p id="emsg" role="status"></p></section>';
+    var $ = function (i) { return document.getElementById(i); };
+    function save() { rueck.name = $('ename').value.replace(/\s+/g, ' ').trim(); if (a.n || a.k) rueck.e[nr] = a; else delete rueck.e[nr]; saveRueck(); }
+    function text() { return ['ESPRESSO-RUECKMELDUNG 1', 'Nummer: ' + nr, 'Titel: ' + e.titel, 'Stand: ' + D.espresso.stand, 'Name: ' + rueck.name, 'Datum: ' + new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }), 'Bewertung: ' + a.n, 'Kommentar: ' + ((a.k || '').replace(/\s+/g, ' ').trim() || '-'), 'ENDE'].join('\r\n'); }
+    function ok() {
+      save(); var m = !/[A-Za-zÀ-ž]{2}/.test(rueck.name) ? ['Bitte den Nachnamen eingeben.', 'ename'] : !a.n ? ['Bitte eine Bewertung anklicken.'] : a.n !== EURT[0] && !(a.k || '').trim() ? ['Bitte kurz schreiben, was geändert werden soll.', 'ek'] : null;
+      if (m) { $('emsg').textContent = m[0]; if (m[1]) $(m[1]).focus(); } return !m;
+    }
+    function copy(t) { function alt() { var x = document.createElement('textarea'); x.value = t; x.style.position = 'fixed'; x.style.opacity = '0'; document.body.appendChild(x); x.select(); var r = false; try { r = document.execCommand('copy'); } catch (z) { r = false; } x.remove(); return r; }
+      return navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t).then(function () { return true; }, alt) : Promise.resolve(alt()); }
+    app.querySelectorAll('.ebew .pa button').forEach(function (b) { b.onclick = function () {
+      a.n = a.n === b.dataset.t ? '' : b.dataset.t; app.querySelectorAll('.ebew .pa button').forEach(function (o) { o.setAttribute('aria-pressed', String(o.dataset.t === a.n)); }); save(); $('emsg').textContent = ''; if (a.n && a.n !== EURT[0]) $('ek').focus();
+    }; });
+    $('ek').oninput = function () { a.k = this.value; save(); }; $('ename').oninput = save;
+    $('ezu').onclick = function (ev) { ev.preventDefault(); $('ebew').scrollIntoView(); };
+    $('ecopy').onclick = function () { if (ok()) copy(text()).then(function (r) { $('emsg').textContent = r ? 'Kopiert. Bitte in eine E-Mail an ' + D.rueckMail + ' einfügen.' : 'Kopieren ist hier nicht möglich.'; }); };
+    $('esend').onclick = function () {
+      if (!ok()) return; var t = text(), kopf = 'mailto:' + D.rueckMail + '?subject=' + encodeURIComponent('KI-Espresso ' + nr + ': ' + a.n + ', ' + rueck.name) + '&body=', u = kopf + encodeURIComponent(t);
+      if (u.length <= 1900) { $('emsg').textContent = 'E-Mail ist vorbereitet. Bitte dort auf Senden klicken.'; location.href = u; return; }
+      copy(t).then(function (r) { if (!r) { $('emsg').textContent = 'Der Text ist zu lang für eine automatische E-Mail. Bitte kürzen.'; return; } $('emsg').textContent = 'Der Text ist kopiert, weil er zu lang ist. Bitte in der geöffneten E-Mail mit Strg+V einfügen und senden.'; location.href = kopf + encodeURIComponent('Bitte hier den kopierten Text einfügen (Strg+V):\r\n\r\n'); });
+    };
+  }
+
   function notfallHtml() {
     if (!D.notfall) return '';
     return '<section class="notfall" aria-labelledby="nf"><h2 id="nf">Notfälle im Dienst</h2><div class="nfgrid">' + D.notfall.map(function (g) {
@@ -353,11 +425,11 @@ window.SOP_START = function () {
       h += chip(AGE_LABEL[s], 'alter', s, pool.filter(function (d) { return ageKey(d) === s; }).length);
     });
     h += '</div>';
-    if (!res && !state.fach && !state.status && !state.alter) h = notfallHtml() + h;
+    if (!res && !state.fach && !state.status && !state.alter) h = notfallHtml() + eStart() + h;
     if (!filtered.length) {
-      h += '<div class="empty">Kein Dokument gefunden. Bitte Suchbegriff oder Filter ändern.</div>';
+      h += '<div class="empty">Kein Dokument gefunden. Bitte Suchbegriff oder Filter ändern.</div>' + (res ? eTreffer(state.q) : '');
     } else if (res) {
-      h += '<ul class="list">' + filtered.map(function (d) { return itemHtml(d, state.q); }).join('') + '</ul>';
+      h += '<ul class="list">' + filtered.map(function (d) { return itemHtml(d, state.q); }).join('') + '</ul>' + eTreffer(state.q);
     } else {
       Object.keys(FACH).forEach(function (f) {
         if (state.fach && state.fach !== f) return;
@@ -414,6 +486,7 @@ window.SOP_START = function () {
         return '<li><a href="' + esc(x[3]) + '" target="_blank" rel="noopener">' + esc(x[0]) + '</a> <small>' + esc(x[1]) + (yr && x[2] > yr ? ' · <b>neuer als dieses Dokument</b>' : '') + '</small></li>';
       }).join('') + '</ul></div>';
     }
+    h += eZuSop(d.slug);
     if (d.hinweis) h += '<p class="warn ohne">' + esc(d.hinweis) + '</p>';
     var hits = q && d._pg && d._pg.length > 1 ? hitsHtml(d, q, 6) : '';
     if (hits) h += '<div class="hitbox"><strong>Fundstellen für „' + esc(q) + '“</strong>' + hits + '</div>';
@@ -612,6 +685,8 @@ window.SOP_START = function () {
       qInput.value = r.p.q || ''; qClear.hidden = !qInput.value;
     } else if (r.path[0] === 'pruefung') {
       currentDoc = null; if (FACH[r.path[1]]) renderPruefFach(r.path[1], r.path[2]); else { renderPruefung(); window.scrollTo(0, 0); }
+    } else if (r.path[0] === 'espresso') {
+      currentDoc = null; if (r.path[1] && r.path[1].indexOf('f-') !== 0) { renderEspresso(r.path[1]); window.scrollTo(0, 0); } else { renderEspressi(); var ef = document.getElementById(r.path[1] || ''); if (ef) ef.scrollIntoView(); else window.scrollTo(0, 0); }
     } else if (r.path[0] === 'pruefliste') {
       currentDoc = null; renderPruefliste(); window.scrollTo(0, 0);
     } else {
@@ -630,7 +705,7 @@ window.SOP_START = function () {
     timer = setTimeout(function () {
       state.q = qInput.value.trim();
       var h = overviewHash();
-      if (parseHash().path[0] === 'd') location.hash = h; else { history.replaceState(null, '', h); currentDoc = null; renderOverview(); }
+      if (/^(d|espresso)$/.test(parseHash().path[0])) location.hash = h; else { history.replaceState(null, '', h); currentDoc = null; renderOverview(); }
     }, 140);
   });
   document.getElementById('searchform').addEventListener('submit', function (e) { e.preventDefault(); state.q = qInput.value.trim(); location.hash = overviewHash(); });
@@ -646,6 +721,6 @@ window.SOP_START = function () {
     if (e.key === '/' && document.activeElement !== qInput && !/input|textarea/i.test(document.activeElement.tagName)) { e.preventDefault(); qInput.focus(); }
   });
   window.addEventListener('hashchange', route);
-  document.getElementById('buildinfo').textContent = 'Stand der Sammlung: ' + D.stand + ' · ' + docs.length + ' Dokumente';
+  document.getElementById('buildinfo').textContent = 'Stand der Sammlung: ' + D.stand + ' · ' + docs.length + ' Dokumente' + (ESP.length ? ' · ' + ESP.length + ' KI-Espressi' : '');
   route();
 };
