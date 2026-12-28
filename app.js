@@ -54,10 +54,11 @@ window.SOP_START = function () {
   function abgeloest(d) { return !!(d.vergleich && d.vergleich.rolle === 'abgeloest'); }
   function docHref(slug, page, q) { return '#/d/' + slug + (page ? '/p' + page : '') + (q ? '?q=' + encodeURIComponent(q) : ''); }
   function overdue(d) { return d.revisionISO && d.revisionISO < today; }
+  function pdfLabel(d) { return d.warnung && d.warnung.alarm ? 'PDF mit Fehlerhinweis' : 'Original als PDF'; }
   function badges(d) {
     var k = statusKey(d), h = '<span class="badge b-' + k + '">' + STATUS_LABEL[k] + '</span>';
     var a = ageKey(d); if (a) h += '<span class="badge b-' + a + '">' + AGE_LABEL[a] + '</span>';
-    if (d.warnung) h = '<span class="badge b-abw">bitte prüfen</span>' + h;
+    if (d.warnung) h = '<span class="badge b-abw">' + (d.warnung.alarm ? 'wahrscheinlicher Dosierungsfehler' : 'bitte prüfen') + '</span>' + h;
     if (abgeloest(d)) h = '<span class="badge b-abg">abgelöst</span>' + h;
     else if (d.vergleich && d.vergleich.rolle === 'teilweise') h += '<span class="badge b-teil">teilweise überholt</span>';
     return h;
@@ -188,7 +189,7 @@ window.SOP_START = function () {
       (n != null ? '<span class="n">' + n + '</span>' : '') + '</button>';
   }
 
-  var ART = { B: 'Fehler belegt', F: 'unklar', V: 'möglicherweise veraltet', L: 'Angabe fehlt', U: 'vorläufig' };
+  var ART = { W: 'wahrscheinlicher Fehler', B: 'Fehler belegt', F: 'unklar', V: 'möglicherweise veraltet', L: 'Angabe fehlt', U: 'vorläufig' };
   function warnTab(d) {
     return '<table><thead><tr><th>Nr.</th><th>In diesem Dokument</th><th>Hinweis</th><th>Prüfung</th></tr></thead><tbody>' + d.warnung.punkte.map(function (x, i) {
       return '<tr class="a-' + x[3] + (x[4] === 'verworfen' || x[4] === 'korrigiert' ? ' zu' : '') + '"><td>' + (i + 1) + '</td><td>' + esc(x[0]) + '</td><td><b class="art">' + ART[x[3]] + '</b> ' + esc(x[1]) + ' <i>(' + esc(x[2]) + ')</i></td><td>' + esc(x[4]) + (x[5] ? '<br><small>' + esc(x[5]) + '</small>' : '') + rueckHtml(x[10]) + '</td></tr>';
@@ -196,7 +197,8 @@ window.SOP_START = function () {
   }
   function warnHtml(d) {
     var vor = d.warnung.punkte.some(function (x) { return x[3] === 'U'; });
-    return '<div class="abw" role="note"><strong>Achtung: möglicher Fehler oder veraltete Information</strong><p>Der Text des Dokuments ist unverändert. Die Punkte unten vor der Anwendung prüfen und im Zweifel den Hintergrund fragen.' + (d.warnung.gilt ? ' <b>' + esc(d.warnung.gilt) + '</b>' : '') + '</p>' + warnTab(d) +
+    var al = d.warnung.alarm;
+    return (al ? '<div class="alarm" role="alert"><strong>' + esc(al[0]) + '</strong><ul>' + al[1].map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul><p>' + esc(al[2]) + ' <a href="' + docHref(d.slug, 5) + '">Seite 5 öffnen</a></p></div>' : '') + '<div class="abw" role="note"><strong>Achtung: möglicher Fehler oder veraltete Information</strong><p>Der Text des Dokuments ist unverändert. Die Punkte unten vor der Anwendung prüfen und im Zweifel den Hintergrund fragen.' + (d.warnung.gilt ? ' <b>' + esc(d.warnung.gilt) + '</b>' : '') + '</p>' + warnTab(d) +
       '<small>' + (d.warnung.punkte.some(function (x) { return x[3] === 'B'; }) ? '„Fehler belegt“ = durch eine weitere Quelle gestützt, über die Korrektur entscheidet der Fachbereich. ' : '') + (vor ? '„Vorläufig“ = die Leitlinie wurde noch nicht im Original gelesen. ' : '') + 'Abgleich vom ' + esc(D.warnungStand) + ' (KI-gestützt), fachlich noch nicht bestätigt und nicht abschließend. <a href="#/pruefung/' + d.fach[0] + '/' + d.warnung.punkte[0][6] + '">Rückmeldung geben</a> · <a href="#/pruefliste">Alle offenen Punkte</a></small></div>';
   }
   function warnDocs() { return docs.filter(function (d) { return d.warnung; }); }
@@ -218,14 +220,14 @@ window.SOP_START = function () {
   }
   function pGruppen(f) { /* gleiche Frage in mehreren Dokumenten = eine Karte */
     var g = [], idx = {};
-    warnDocs().filter(function (d) { return d.fach.indexOf(f) >= 0; }).sort(function (a, b) { return a.titel.localeCompare(b.titel, 'de'); }).forEach(function (d) {
+    warnDocs().sort(function (a, b) { return a.titel.localeCompare(b.titel, 'de'); }).forEach(function (d) {
       d.warnung.punkte.forEach(function (x) {
         if (x[4] === 'verworfen' || x[4] === 'korrigiert') return;
         if (!idx[x[7]]) { idx[x[7]] = { id: x[6], frage: x[7], ant: x[8], p: [] }; g.push(idx[x[7]]); }
         idx[x[7]].p.push([d, x]);
       });
     });
-    return g;
+    return g.filter(function (x) { return x.p.some(function (y) { return y[0].fach.indexOf(f) >= 0; }); });
   }
   function pDone(g) { var a = rueck.a[g.id]; return !!(a && (a.n || a.k)); }
   function dName(d) { return (d.nr ? d.nr + ' ' : '') + d.titel; }
@@ -244,8 +246,8 @@ window.SOP_START = function () {
       g.p.map(function (y) {
         var d = y[0], x = y[1], z = x[9], hin = x[1] + '|' + x[2], b = !gleich[hin]; gleich[hin] = 1;
         return '<div class="pd"><p class="pq"><a href="' + docHref(d.slug, z && d.nurPdf ? z.s : 0) + '">' + esc(dName(d)) + '</a>' + (z && z.s ? ', S. ' + z.s : '') + '</p>' +
-          '<div class="pv"><div><h3>Bei uns steht</h3><p>' + esc(x[0]) + '</p>' + (z ? '<details><summary>Wortlaut im Dokument</summary><blockquote>' + z.t.map(esc).join('<br>') + '</blockquote></details>' : '') + '</div>' +
-          (b ? '<div class="pl2"><h3>' + (x[3] === 'B' ? 'Bedenken, Fehler belegt' : 'Leitlinie oder Quelle') + '</h3><p>' + esc(x[1]) + '</p><small>' + esc(x[2]) + '</small></div>' : '<div class="pl2"><p>Wie oben.</p></div>') + '</div>' + ((x[10] || []).length ? '<div class="pr">Schon eingegangen:' + rueckHtml(x[10]) + '</div>' : '') + '</div>';
+          '<div class="pv"><div><h3>Bei uns steht</h3><p>' + esc(x[0]) + '</p>' + (z ? '<blockquote><b>Wortlaut</b>' + z.t.map(esc).join('<br>') + '</blockquote>' : '') + '</div>' +
+          (b ? '<div class="pl2"><h3>' + (x[3] === 'W' ? 'Wahrscheinlicher Fehler' : x[3] === 'B' ? 'Fehler belegt' : 'Leitlinie oder Quelle') + '</h3><p>' + esc(x[1]) + '</p><small>' + x[11].map(function (q) { return q[1] ? '<a href="' + esc(q[1]) + '"' + (q[1][0] === '#' ? '' : ' target="_blank" rel="noopener"') + '>' + esc(q[0]) + '</a>' : esc(q[0]); }).join('; ') + '</small></div>' : '<div class="pl2"><p>Wie oben.</p></div>') + '</div>' + ((x[10] || []).length ? '<div class="pr">Schon eingegangen:' + rueckHtml(x[10]) + '</div>' : '') + '</div>';
       }).join('') +
       '<div class="pa" role="group" aria-label="' + esc(g.frage) + '">' + g.ant.map(function (t) { return '<button type="button" data-id="' + g.id + '" data-t="' + esc(t) + '" aria-pressed="' + (a.n === t) + '">' + esc(t) + '</button>'; }).join('') + '</div>' +
       '<label class="pc">Kommentar (freiwillig)<textarea rows="2" maxlength="600" data-id="' + g.id + '">' + esc(a.k || '') + '</textarea></label></section>';
@@ -311,6 +313,7 @@ window.SOP_START = function () {
         });
       };
     }
+    app.querySelectorAll('.pk a[href^="#"]').forEach(function (l) { l.addEventListener('click', function () { try { history.replaceState(null, '', '#/pruefung/' + f + '/' + l.closest('.pk').id.slice(2)); } catch (e) { /* egal */ } }); });
     nameBox();
     var el = null; if (ziel) gs.forEach(function (g) { if (g.p.some(function (y) { return y[1][6] === ziel; })) el = document.getElementById('p-' + g.id); });
     if (el && rueck.name) el.scrollIntoView(); else window.scrollTo(0, 0);
@@ -388,7 +391,7 @@ window.SOP_START = function () {
     h += '<p class="docline">' + badges(d) + '<span>' + (d.version ? 'Version ' + esc(d.version) + ' · ' : '') +
       (d.gueltigAb ? 'gültig ab ' + esc(d.gueltigAb) : (d.stand ? 'Stand ' + esc(d.stand) : '')) + '</span><span>Quelle: ' + esc(d.quelle) + '</span></p>';
     if (d.beschreibung) h += '<p class="desc">' + esc(d.beschreibung) + '</p>';
-    if (d.pdf) h += '<p class="toppdf"><button class="btn pdf" type="button" data-pdf="' + esc(d.pdf) + '" data-name="' + esc(d.quelle.replace(/\.[a-z]+$/i, '')) + '" data-label="Original als PDF">Original als PDF</button> <span class="pdfmsg" role="status"></span></p>';
+    if (d.pdf) h += '<p class="toppdf"><button class="btn pdf" type="button" data-pdf="' + esc(d.pdf) + '" data-name="' + esc(d.quelle.replace(/\.[a-z]+$/i, '')) + '" data-label="' + pdfLabel(d) + '">' + pdfLabel(d) + '</button> <span class="pdfmsg" role="status"></span></p>';
     h += '</header>';
     var rel = related(d), kids = rel.filter(function (x) { return x.anlage; }), parent = rel.filter(function (x) { return !x.anlage; });
     if (!d.anlage && kids.length) h += '<div class="annex"><strong>Anlagen und Anhänge zu diesem Dokument</strong>' + relList(kids) + '<p class="pdfmsg" role="status"></p></div>';
@@ -431,7 +434,7 @@ window.SOP_START = function () {
     if (d.autor) h += '<dt>Autor</dt><dd>' + esc(d.autor) + '</dd>';
     if (d.schutzklasse) h += '<dt>Schutzklasse</dt><dd>' + esc(d.schutzklasse) + '</dd>';
     if (d.stichworte) h += '<dt>Stichworte</dt><dd>' + esc(d.stichworte) + '</dd>';
-    h += '</dl><p class="srcbtns">' + (d.pdf ? '<button class="btn pdf" type="button" data-pdf="' + esc(d.pdf) + '" data-name="' + esc(d.quelle.replace(/\.[a-z]+$/i, '')) + '" data-label="Original als PDF">Original als PDF</button>' : '') +
+    h += '</dl><p class="srcbtns">' + (d.pdf ? '<button class="btn pdf" type="button" data-pdf="' + esc(d.pdf) + '" data-name="' + esc(d.quelle.replace(/\.[a-z]+$/i, '')) + '" data-label="' + pdfLabel(d) + '">' + pdfLabel(d) + '</button>' : '') +
       '<button class="btn" type="button" id="printbtn">Lesefassung drucken</button></p><p class="pdfmsg" role="status"></p></div>';
     if (rel.length) {
       h += '<div class="box"><h2>' + (d.anlage ? 'Gehört zu' : 'Anlagen und Anhänge') + '</h2>' + relList(rel) + '<p class="pdfmsg" role="status"></p></div>';
@@ -548,7 +551,7 @@ window.SOP_START = function () {
   function showPdf(d, page, scroll) {
     var box = document.querySelector('#content .pdfview'); if (!box || !d.pdf) return;
     var small = isSmall(), det = document.querySelector('#content details.pdftext');
-    if (small) { box.innerHTML = '<p class="pdfhint">Dieses Dokument liegt als PDF vor. Bitte über „Original als PDF“ öffnen. Darunter steht eine automatisch ausgelesene Textfassung. <strong>In Tabellen können Zeilen verrutscht sein: Dosierungen immer im Original-PDF prüfen' + (page ? ' (S. ' + page + ')' : '') + '.</strong></p>'; if (det) det.open = true;
+    if (small) { box.innerHTML = '<p class="pdfhint">Dieses Dokument liegt als PDF vor. Bitte über „' + pdfLabel(d) + '“ öffnen. Darunter steht eine automatisch ausgelesene Textfassung. <strong>In Tabellen können Zeilen verrutscht sein: Dosierungen immer im Original-PDF prüfen' + (page ? ' (S. ' + page + ')' : '') + '.</strong></p>'; if (det) det.open = true;
       var pg = page && document.getElementById('p' + page); if (pg) setTimeout(function () { pg.scrollIntoView(); }, 60);
       return; }
     box.innerHTML = '<p class="pdfhint">PDF wird geladen …</p>';
@@ -557,7 +560,7 @@ window.SOP_START = function () {
       box.innerHTML = '<iframe class="pdfframe" title="' + esc(d.titel) + '" src="' + url + '#' + (page ? 'page=' + page + '&' : '') + 'view=FitH"></iframe>';
       box.dataset.page = page || '';
       if (scroll) box.scrollIntoView({ block: 'start' });
-    }).catch(function () { box.innerHTML = '<p class="pdfhint">Das PDF konnte nicht geladen werden. Bitte „Original als PDF“ verwenden.</p>'; if (det) det.open = true; });
+    }).catch(function () { box.innerHTML = '<p class="pdfhint">Das PDF konnte nicht geladen werden. Bitte „' + pdfLabel(d) + '“ verwenden.</p>'; if (det) det.open = true; });
   }
 
   // Anlagen-PDF: liegt verschlüsselt auf dem Server und wird erst im Browser entschlüsselt
